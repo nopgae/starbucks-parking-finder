@@ -30,6 +30,10 @@ const NO_SUPPORT =
 const VALIDATION =
   /구매\s*(시|후)|(구매|이용)\s*고객|구매하신|구매금액|영수증|스탬프|(?<!주차장\s*)이용\s*시|조건부|결제\s*(시|금액|요건)|주문\s*시|(\d|[천만])\s*원\s*(이상|이하|미만)|\d+\s*(시간|분)\s*(주차\s*)?(제공|할인|지원)|주차권(?!\s*발행\s*불가)|주차증|(주차|번호|직접|파트너)\s*등록(?!\s*(없|방법))|등록\s*(요청|필요|가능)|금액\S*\s*(상관\s*없|무관)/;
 
+// Conditions the VALIDATION pattern misses, checked only for "N분 무료, 이후 유료" notes:
+// "1만원당 1시간", "(등록시)", "매장등록", "이용(결제)시", "주차확인증", "파트너에게 요청", "입장고객"
+const FREE_THEN_PAID_CONDITION = /\d\s*만\s*원\s*당|등록\s*시|매장\s*등록|결제\)\s*시|확인증|파트너\S*\s*(요청|문의)|입장\s*고객/;
+
 // "주차조건-없음", "시간제한 없음", "정산 필요 없음": no condition or fee stated
 const NO_CONDITION = /조\s*건\s*[-:]?\s*(없음|무(?![가-힣]))|시간\s*제한\s*없음|제한\s*시간\s*없음|정산\s*필요\s*없음/;
 
@@ -100,13 +104,15 @@ function classify(raw: string): ParkingType {
   const noSupport = NO_SUPPORT.test(raw);
   if (noSupport && !hasFree) return "PAID";
 
-  const hasValidation = VALIDATION.test(raw);
   const hasPaid = raw.includes("유료") || extractPrice(raw) !== null || noSupport;
+  // In "조건부무료(1시간 무료, 초과 시 10분당 1,000원)" the label alone states no condition
+  const hasValidation = VALIDATION.test(hasFree && hasPaid ? raw.replace(/조건부\s*무료/g, "무료") : raw);
 
   if (hasValidation) return "VALIDATION";
   if (hasFree && !hasPaid) return "FREE";
   if (hasPaid && !hasFree) return "PAID";
-  if (hasFree && hasPaid) return "VALIDATION"; // free-with-purchase then paid
+  // "30분 무료, 이후 10분당 1,000원": free time for everyone, then paid
+  if (hasFree && hasPaid) return FREE_THEN_PAID_CONDITION.test(raw) ? "VALIDATION" : "FREE";
   if (NO_CONDITION.test(raw)) return "FREE";
 
   return "UNKNOWN";

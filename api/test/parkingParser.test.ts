@@ -128,3 +128,25 @@ test("free 'for store customers' is VALIDATION", () => {
   assert.equal(parseParking("4. 주차조건 - 스타벅스 이용고객 2시간 무료").parkingType, "VALIDATION");
   assert.equal(parseParking("4.주차조건- 무료(매장 이용 고객)").parkingType, "VALIDATION");
 });
+
+test("free time for everyone, then paid, is FREE; a stated purchase or registration keeps it VALIDATION", () => {
+  for (const raw of [
+    "4. 주차조건 - 30분무료, 이후 10분당 1,000원 5.주차요금정산방법 - 출차시 결제",
+    "최초 1시간 무료(회차 30분 포함), 이 후 10분당 1,000원",
+    "4.주차조건-조건부무료(1시간 무료,초과 시 10분당 1,000원)", // the label alone states no condition
+  ]) {
+    assert.equal(parseParking(raw).parkingType, "FREE", raw);
+  }
+  for (const raw of [
+    "4. 주차조건- 최초30분 무료/ 1만원당 1시간 ( 최대 3시간)/초과시, 10분당 500원",
+    "4. 주차조건-1시간 무료 (등록시) 후 30분당 1000원",
+    "4.주차조건-1시간 무료(매장등록), 초과 시 1시간 1000원",
+    "4.주차조건-스타벅스 이용(결제)시 3시간 무료(이후 30분당 2,000원)",
+    "3.주차조건: 2시간무료(초과시 30분당 2,000원) 4.정산방법: 주차확인증 파트너에게 제시",
+    "4.주차조건-2시간 무료, 최초 30분 1,500원. 10분당 500원 5. 무료주차정산 - 파트너에게 요청",
+    "4.주차조건 - 조건부 무료(전망대(유료) 입장고객 2시간 무료)",
+    "4.주차조건-조건부 무료(구매영수증 지참 1시간, 이후 10분당 1,000원)",
+  ]) {
+    assert.equal(parseParking(raw).parkingType, "VALIDATION", raw);
+  }
+});
