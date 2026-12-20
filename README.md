@@ -28,11 +28,23 @@ claude mcp add starbucks-parking -- uv run /절대경로/starbucks-parking-finde
 uv run --with "mcp>=2" python mcp/smoke_test.py   # 실제 MCP 클라이언트로 서버를 띄워 도구 호출을 확인
 ```
 
-## Problem
+## How it works
 
 The official store locator shows parking only as free-text notes per store, with no way to filter by "free parking for 2+ hours near X". This project collects that data, turns the free text into structured fields, and serves it through a searchable API and map.
 
-## What I built
+```
+Official Starbucks Korea store locator (public but undocumented JSON endpoint)
+   │  scraper/  Playwright to find and capture the endpoint, axios to collect all stores
+   ▼
+scraper/data/normalized/          2,212 stores (collected 2026-11-06)
+   │  api/src/utils/parkingParser.ts   free-text note → type · free minutes · location · capacity · conditions
+   ▼
+api/scripts/export-data.ts
+   ├─▶ data/index.md + data/regions/     one Markdown file per 시/구, read by an AI from the repo link
+   ├─▶ skills/starbucks-parking/         stores.csv + scripts/find.py (Python stdlib only), Claude Code / Codex skill
+   │      └─▶ mcp/server.py              MCP tool find_parking, runs the same find.py
+   └─▶ (archived) Fastify + Prisma + PostgreSQL API and a plain HTML/JS map
+```
 
 1. **Data collection** (`scraper/`): found the JSON endpoint behind the official store-locator page (process in [REVERSE_ENGINEER.md](REVERSE_ENGINEER.md)), captured it with Playwright, then collected all stores with axios.
 2. **Parking parser** (`api/src/utils/parkingParser.ts`): turns Korean notes like `구매 시 2시간 가능` into structured fields: type (free / paid / validation / unavailable), longest free time in minutes, location, capacity, and conditions.
@@ -41,20 +53,22 @@ The official store locator shows parking only as free-text notes per store, with
 5. **AI-readable data + skill**: `api/scripts/export-data.ts` writes `data/index.md`, one Markdown file per 시/구 under `data/regions/` (parking note, free time, Naver Map link per store) and `skills/starbucks-parking/stores.csv` for the Claude Code / Codex skill.
 6. **Tests + CI**: 21 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, and a skill search smoke test, run by GitHub Actions.
 
-## Results
+## Numbers
 
-- 2,212 stores collected (2026-11-06); 2,199 have a parking note, classified by the current parser as free 356 · validation 1,088 · paid 86 · unavailable 630 · unknown 39 (`scraper/data/normalized/`; reproduce with `cd api && npx ts-node scripts/parking-eval.ts`).
+| What | Value | Reproduce |
+|---|---|---|
+| Stores collected | 2,212 (2026-11-06), 2,199 with a parking note | `scraper/data/normalized/` |
+| Parser classes (2,199 notes) | free 356 · validation 1,088 · paid 86 · unavailable 630 · unknown 39 | `cd api && npx ts-node scripts/parking-eval.ts` |
+| Parser on 50 random notes (seed 42, labeled by Claude) | 46/50 (92%), 41/50 (82%) before the parser work | same script, `scraper/data/eval/parking-sample-50.tsv` |
+| Unit tests (two parsers) | 21 | `cd api && npm test` |
 
-## API (archived)
+## Limitations
 
-| Endpoint | Description |
-|---|---|
-| `GET /stores?sido=&gugun=&parking=&drive_thru=` | Filter stores by region / parking |
-| `GET /stores/nearby?lat=&lng=&radius=` | Stores near a point |
-| `GET /stores/:id` | Store detail |
-| `POST /stores/:id/report` | User parking report |
-| `POST /search` `{ "query": "...", "radius": 3, "limit": 10 }` | Natural-language search |
-| `GET /health` | Health check |
+- Parking info is the store's own free-text note; the parser is rule-based and 39 stores stay `unknown` (mostly notes that give only a lot location and capacity, with no word on cost; one official note is literally `#NAME?`). A store counts as `unavailable` only when its note opens with "no parking" and points to no usable lot of its own building (a nearby public lot still counts as unavailable). Sample check: 50 random notes (seed 42, `scraper/data/eval/parking-sample-50.tsv`) labeled by Claude reading each note: 41/50 (82%) before the parser work, 46/50 (92%) now. Labeling rule: a note is `validation` only when it states a purchase or registration condition (구매, 결제, 영수증, 차량 등록, 이용 고객); a time-limited free period without one ("최초 1시간 무료, 이후 10분당 1,000원", even if labeled "조건부무료") is `free`. The parser was not tuned to these labels; its 4 misses are exactly that free-vs-conditional line and "파트너에게 요청" as the only condition.
+- Data is a snapshot (collection date in `scraper/data/normalized/collected-at.txt`) and is not refreshed automatically. Refresh: `cd scraper && npm run scrape && npm run enrich` (move `data/raw/stores-enriched.json` away first, `enrich` resumes from it), then `cd ../api && npx ts-node scripts/export-data.ts`. The skill bundles the snapshot, so re-run `skills/install.sh` after pulling new data.
+- Free time (`freeMinutes`) takes the longest duration in the note that is not a rate, price or overage ("10분당", "1시간 5천원", "30분 초과"), so tiers report their top tier (e.g. "5만원 이상 5시간" → 5h). The FREE / VALIDATION line is fuzzy for notes like "2시간 무료, 파트너에게 요청"; the skill and region files therefore tell the AI to answer from the original note.
+- The query parser uses suffix rules (`역`, `동`, `구`, ...), so unusual place names may not be recognized; without Naver API keys it falls back to a small built-in table of station coordinates.
+- The store data comes from a public but undocumented endpoint, which can change without notice. This is a personal, non-commercial project.
 
 ## Run locally
 
@@ -74,14 +88,19 @@ open frontend/index.html
 
 `npm run db:seed` reads `scraper/data/raw/stores-enriched.json`, which is gitignored (large). Regenerate it with `cd scraper && npm ci && npm run scrape && npm run enrich`.
 
-## Limitations
+### API (archived)
 
-- Parking info is the store's own free-text note; the parser is rule-based and 39 stores stay `unknown` (mostly notes that give only a lot location and capacity, with no word on cost; one official note is literally `#NAME?`). A store counts as `unavailable` only when its note opens with "no parking" and points to no usable lot of its own building (a nearby public lot still counts as unavailable). Sample check: 50 random notes (seed 42, `scraper/data/eval/parking-sample-50.tsv`) labeled by Claude reading each note: 41/50 (82%) before the parser work, 46/50 (92%) now. Labeling rule: a note is `validation` only when it states a purchase or registration condition (구매, 결제, 영수증, 차량 등록, 이용 고객); a time-limited free period without one ("최초 1시간 무료, 이후 10분당 1,000원", even if labeled "조건부무료") is `free`. The parser was not tuned to these labels; its 4 misses are exactly that free-vs-conditional line and "파트너에게 요청" as the only condition.
-- Data is a snapshot (collection date in `scraper/data/normalized/collected-at.txt`) and is not refreshed automatically. Refresh: `cd scraper && npm run scrape && npm run enrich` (move `data/raw/stores-enriched.json` away first, `enrich` resumes from it), then `cd ../api && npx ts-node scripts/export-data.ts`. The skill bundles the snapshot, so re-run `skills/install.sh` after pulling new data.
-- Free time (`freeMinutes`) takes the longest duration in the note that is not a rate, price or overage ("10분당", "1시간 5천원", "30분 초과"), so tiers report their top tier (e.g. "5만원 이상 5시간" → 5h). The FREE / VALIDATION line is fuzzy for notes like "2시간 무료, 파트너에게 요청"; the skill and region files therefore tell the AI to answer from the original note.
-- The query parser uses suffix rules (`역`, `동`, `구`, ...), so unusual place names may not be recognized; without Naver API keys it falls back to a small built-in table of station coordinates.
-- The store data comes from a public but undocumented endpoint, which can change without notice. This is a personal, non-commercial project.
+| Endpoint | Description |
+|---|---|
+| `GET /stores?sido=&gugun=&parking=&drive_thru=` | Filter stores by region / parking |
+| `GET /stores/nearby?lat=&lng=&radius=` | Stores near a point |
+| `GET /stores/:id` | Store detail |
+| `POST /stores/:id/report` | User parking report |
+| `POST /search` `{ "query": "...", "radius": 3, "limit": 10 }` | Natural-language search |
+| `GET /health` | Health check |
 
 ## Tech stack
 
 TypeScript · Fastify · Prisma · PostgreSQL · Playwright · Google Maps JS API · Naver Local Search API · Docker · GitHub Actions · GitHub Pages · Render
+
+This README was written with Claude Code (Claude Code와 함께 작성).
