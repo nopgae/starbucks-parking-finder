@@ -59,19 +59,19 @@ function findItem(items: string[], keywords: string[]): string | null {
 
 function extractPrice(text: string): string | null {
   const match =
-    text.match(/\d+분당\s*[\d,]+[천만]?원/) ||
-    text.match(/\d+분\s*[\d,]+[천만]?원/) ||
-    text.match(/\d+시간\s*[\d,]+[천만]?원/) ||
-    text.match(/[\d,]+[천만]?원\s*\/\s*\d+분/) ||
-    text.match(/[\d,]+[천만]?원\s*\d+분/);
+    text.match(/\d+분당\s*[\d,]+[천만]?\s*원/) ||
+    text.match(/\d+분\s*[\d,]+[천만]?\s*원/) ||
+    text.match(/\d+시간\s*[\d,]+[천만]?\s*원/) ||
+    text.match(/[\d,]+[천만]?\s*원\s*\/\s*\d+분/) ||
+    text.match(/[\d,]+[천만]?\s*원\s*\d+분/);
   return match ? match[0].trim() : null;
 }
 
 // "2시간", "1시간 30분", "90분", "두 시간"; the lookbehind keeps "제한시간" from reading as "한시간"
 const DURATION = /(\d+|(?<![가-힣])(?:한|두|세|네|다섯))\s*시간(?:\s*(\d+)\s*분)?|(\d+)\s*분/g;
 const WORD_HOURS: Record<string, number> = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5 };
-// rates ("10분당"), overage ("30분 초과", "3시간 이상 체류시") and prices ("1시간 5천원", "1일(24시간) 60,000원") are not free time
-const NOT_FREE_AFTER = /^\s*\)?\s*(당|마다|초과|~|이상\s*(체류|주차|이용)|(이내\s*)?[\d,]+\s*[천만]?\s*원)/;
+// rates ("10분당"), overage ("30분 초과", "3시간 이상 체류시"), opening hours ("24시간 운영") and prices ("1시간 5천원", "1일(24시간) 60,000원") are not free time
+const NOT_FREE_AFTER = /^\s*\)?\s*(당|마다|초과|~|운영|이상\s*(체류|주차|이용)|(이내\s*)?[\d,]+\s*[천만]?\s*원)/;
 
 function maxFreeMinutes(text: string): number | null {
   let max: number | null = null;
@@ -111,8 +111,9 @@ function classify(raw: string): ParkingType {
   if (hasValidation) return "VALIDATION";
   if (hasFree && !hasPaid) return "FREE";
   if (hasPaid && !hasFree) return "PAID";
-  // "30분 무료, 이후 10분당 1,000원": free time for everyone, then paid
-  if (hasFree && hasPaid) return FREE_THEN_PAID_CONDITION.test(raw) ? "VALIDATION" : "FREE";
+  // "30분 무료, 이후 10분당 1,000원": free time for everyone, then paid. With "매장 주차지원 없음" the free time is the
+  // building's grace period or a patient perk ("진료예약 2시간 무료"), so a Starbucks customer pays: PAID
+  if (hasFree && hasPaid) return FREE_THEN_PAID_CONDITION.test(raw) ? "VALIDATION" : /지원\s*(없|불가)/.test(raw) ? "PAID" : "FREE";
   if (NO_CONDITION.test(raw)) return "FREE";
 
   return "UNKNOWN";

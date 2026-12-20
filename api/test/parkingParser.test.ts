@@ -150,3 +150,23 @@ test("free time for everyone, then paid, is FREE; a stated purchase or registrat
     assert.equal(parseParking(raw).parkingType, "VALIDATION", raw);
   }
 });
+
+test("no store support turns building grace periods and patient perks into PAID", () => {
+  for (const raw of [
+    "4. 주차조건 - 병원 주차 이용 기준에 따라 요금 부과 (스타벅스 이용객 별도 주차지원 없음), 진료예약 2시간 무료, 외래진료4시간 무료",
+    "1.주차 지원 불가 4. 주차조건 - 회차 30분 무료 5. 주차요금정산방법 - 30분 이후 10분당 500원 지불",
+    "4.주차조건-유료(매장지원없음) ,15분이내 출차시 무료(10분당 400원)",
+  ]) {
+    assert.equal(parseParking(raw).parkingType, "PAID", raw);
+  }
+  // "출차시 결제" alone is how you pay, not a lack of support
+  assert.equal(parseParking("4. 주차조건 - 30분무료, 이후 10분당 1,000원 5.주차요금정산방법 - 출차시 결제").parkingType, "FREE");
+});
+
+test("'24시간 운영' is opening hours and '1천 원' (with a space) is a price", () => {
+  const r = parseParking("4. 주차조건 - 유료 (최초 30분 무료/초과요금 10분당 1,000원) 5. 주차요금정산방법 - 무인정산기 2대(24시간 운영)");
+  assert.equal(r.freeMinutes, 30);
+  const g = parseParking("4.주차조건- 조건부 무료(스타벅스 이용 무관 건물 차량 출입 후 최초 60분 무료, 이후 30분당 1천 원 요금발생)");
+  assert.equal(g.parkingType, "FREE");
+  assert.equal(g.parkPriceRaw, "30분당 1천 원");
+});
