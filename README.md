@@ -51,7 +51,7 @@ api/scripts/export-data.ts
 3. **Natural-language query parser** (`api/src/utils/queryParser.ts`): pulls location, minimum hours (`두시간`, `2시간`), parking type and drive-thru from a Korean query; location is geocoded with the Naver Local Search API.
 4. **REST API** (Fastify + Prisma + PostgreSQL) and a **map frontend** (plain HTML/JS). Archived: no longer deployed or maintained since the project moved to AI answers; the parser in `api/` is still what generates the data.
 5. **AI-readable data + skill**: `api/scripts/export-data.ts` writes `data/index.md`, one Markdown file per 시/구 under `data/regions/` (parking note, free time, Naver Map link per store) and `skills/starbucks-parking/stores.csv` for the Claude Code / Codex skill.
-6. **Tests + CI**: 21 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, and a skill search smoke test, run by GitHub Actions.
+6. **Tests + CI**: 21 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, a skill search smoke test, and an answer check of the search against a separate re-implementation (`eval/`), run by GitHub Actions.
 
 ## Numbers
 
@@ -61,6 +61,8 @@ api/scripts/export-data.ts
 | Parser classes (2,199 notes) | free 356 · validation 1,088 · paid 86 · unavailable 630 · unknown 39 | `cd api && npx ts-node scripts/parking-eval.ts` |
 | Parser on 50 random notes (seed 42, labeled by Claude) | 46/50 (92%), 41/50 (82%) before the parser work | same script, `scraper/data/eval/parking-sample-50.tsv` |
 | Unit tests (two parsers) | 21 | `cd api && npm test` |
+| Search answer check (find.py and MCP `find_parking`) | 11 queries, full ordered store list equals answers recomputed from `stores.csv` by a separate implementation; found and fixed 1 mismatch (`min_hours 0`) | `python3 -m unittest discover -s eval`, [docs/EVAL.md](docs/EVAL.md) |
+| Agent eval (`claude -p` with only the MCP server, 2026-12-21, claude-fable-5-2) | 8/8 passed, 18/18 expected stores named, 9 tool calls; questions written by Claude Code, one run each | `python3 eval/run_agent.py`, then `python3 eval/grade.py` |
 
 ## Limitations
 
