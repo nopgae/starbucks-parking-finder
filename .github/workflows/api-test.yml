@@ -7,6 +7,7 @@ on:
       - "api/**"
       - "data/**"
       - "skills/**"
+      - "eval/**"
       - "scraper/data/normalized/**"
       - ".github/workflows/api-test.yml"
   pull_request:
@@ -14,6 +15,7 @@ on:
       - "api/**"
       - "data/**"
       - "skills/**"
+      - "eval/**"
       - "scraper/data/normalized/**"
   workflow_dispatch:
 
@@ -48,3 +50,7 @@ jobs:
           python3 ../skills/starbucks-parking/scripts/find.py --near 공덕 --limit 3 | grep "공덕" > /dev/null
           python3 ../skills/starbucks-parking/scripts/find.py --near 판교 --type free --min-hours 2 | grep "무료" > /dev/null
           python3 ../skills/starbucks-parking/scripts/find.py --name 강남세곡DT | grep "강남세곡DT" > /dev/null
+
+      # find.py results vs answers recomputed from stores.csv by eval/reference.py; grader self-check
+      - name: Skill search answer check
+        run: python3 -m unittest discover -s ../eval

@@ -24,3 +24,6 @@ frontend/config.js
 secrets.*
 *secret*
 *credential*
+
+# Python
+__pycache__/

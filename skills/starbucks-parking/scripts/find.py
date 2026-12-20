@@ -36,7 +36,7 @@ def norm(s: str) -> str:
 
 
 def free_ok(row: dict, min_hours: float | None) -> bool:
-    if min_hours is None:
+    if not min_hours:  # None or 0: no time condition (the header prints none either)
         return True
     m = row["freeMinutes"]
     return m == "unlimited" or (m.isdigit() and int(m) >= min_hours * 60)
