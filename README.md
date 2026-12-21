@@ -72,6 +72,11 @@ api/scripts/export-data.ts
 - The query parser uses suffix rules (`역`, `동`, `구`, ...), so unusual place names may not be recognized; without Naver API keys it falls back to a small built-in table of station coordinates.
 - The store data comes from a public but undocumented endpoint, which can change without notice. This is a personal, non-commercial project.
 
+## License
+
+- Code: MIT ([LICENSE](LICENSE)).
+- Store data (`scraper/data/`, `skills/starbucks-parking/stores.csv`) was collected from the Starbucks Korea store locator. Rights to that data stay with its source; the MIT license covers the code only.
+
 ## Run locally
 
 ```bash
