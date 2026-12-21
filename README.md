@@ -110,4 +110,6 @@ open frontend/index.html
 
 TypeScript · Fastify · Prisma · PostgreSQL · Playwright · Google Maps JS API · Naver Local Search API · Docker · GitHub Actions · GitHub Pages · Render
 
+Design decisions (ADR, in Korean): [docs/adr/](docs/adr/README.md)
+
 This README was written with Claude Code (Claude Code와 함께 작성).
