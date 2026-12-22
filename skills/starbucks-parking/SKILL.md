@@ -15,6 +15,7 @@ description: 한국 스타벅스 매장의 주차 가능 여부, 무료 주차 �
 python3 scripts/find.py --near 공덕                    # 공덕 주변 2km, 주차 되는 곳 (가까운 순)
 python3 scripts/find.py --near 판교 --type free        # 무료 + 조건부 무료
 python3 scripts/find.py --near 강남역 --min-hours 2    # 무료 2시간 이상
+python3 scripts/find.py --near 강남역 --stay 3         # 3시간 주차비, 싼 순
 python3 scripts/find.py --name 강남세곡DT              # 특정 매장의 주차 안내
 python3 scripts/find.py --lat 37.544 --lng 126.951 --radius 1
 ```
@@ -24,6 +25,7 @@ python3 scripts/find.py --lat 37.544 --lng 126.951 --radius 1
 - "맞는 매장 이름·동·주소가 없음"이나 "여러 지역에 걸침"이 나오면, 그 장소의 위도·경도를 직접 판단해 `--lat --lng`로 다시 실행합니다.
 - 반경: "~쪽", "가는 길"처럼 넓게 물으면 `--radius 3`, 역 바로 앞이면 `--radius 1`. 결과가 없으면 반경을 늘려 한 번 더 찾고, 그래도 없으면 없다고 답합니다.
 - `--type`: `any`(기본, 주차 불가 제외) · `free`(무료+조건부 무료) · `free-only`(구매 조건 없는 무료) · `all`.
+- 머물 시간을 말했거나 "얼마", "싼 곳"을 물으면 `--stay 시간`을 붙입니다. 금액은 무료 조건(구매 금액 등)을 다 채웠을 때의 계산값이니 조건을 함께 밝히고, "계산 못 함"이면 원문의 요금을 그대로 전합니다.
 
 ## 2. 답변
 
