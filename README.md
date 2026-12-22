@@ -2,6 +2,23 @@
 
 Ask an AI assistant (Claude, Codex, ChatGPT) which Starbucks Korea branches have parking, e.g. `공덕쪽 스타벅스 주차되는 곳 알려줘`, and get free / conditional / paid parking details with Naver Map links.
 
+What the AI gets back from the search (`find.py --near 공덕역 --type free --min-hours 1 --limit 2`):
+
+```
+데이터 기준일: 2026-11-06
+기준: '공덕역' 매칭 2곳의 중심 · 반경 2.0km · 조건: free, 무료 1.0시간 이상
+반경 안 주차 안내 매장 32곳 중 조건에 맞는 곳 12곳 (가까운 순)
+
+1. 스타벅스 마포이마트점 (0.2km) — 조건부 무료 · 무료 최대 1시간
+   주소: 서울특별시 마포구 백범로 212 (신공덕동) 마포이마트
+   주차 안내 원문: 1. 주차가능 2. 주차장 위치-이마트 B4-B7층 3. 주차가능대수-100대 이상 4. 주차조건-조건부 무료(POS&사이렌오더 결제 시 주차권 출력, 1시간 무료) 5. 주차요금 정산방법-기타방법(고객이 직접 이마트 사전무인정산기에서 주차증 스캔하여 정산)
+   네이버 지도: https://map.naver.com/p/search/%EC%8A%A4%ED%83%80%EB%B2%85%EC%8A%A4%20%EB%A7%88%ED%8F%AC%EC%9D%B4%EB%A7%88%ED%8A%B8%EC%A0%90
+2. 스타벅스 마포염리점 (0.4km) — 조건부 무료 · 무료 최대 1시간
+   주소: 서울특별시 마포구 독막로 311 (염리동)
+   주차 안내 원문: 1.주차가능 2.주차장위치-입점건물1층(재화스퀘어) 및 지하주차장 3.주차가능대수-10대이상 4.주차조건-구매시 1시간 무료 파트너등록(이후 10분에 700원/ 중복할인 불가)
+   네이버 지도: https://map.naver.com/p/search/%EC%8A%A4%ED%83%80%EB%B2%85%EC%8A%A4%20%EB%A7%88%ED%8F%AC%EC%97%BC%EB%A6%AC%EC%A0%90
+```
+
 ## AI에게 물어보기 (Ask an AI assistant)
 
 > **AI 어시스턴트라면:** 스타벅스 주차 질문에는 [`data/index.md`](data/index.md)부터 읽으세요 (원문: https://raw.githubusercontent.com/nopgae/starbucks-parking-finder/main/data/index.md). 지역 목록에서 해당 구·시 파일을 열어, 매장별 주차 안내 원문을 근거로 답하세요. 매장마다 네이버 지도 링크를 꼭 붙입니다: `https://map.naver.com/p/search/스타벅스%20<매장이름>점` (예: `https://map.naver.com/p/search/스타벅스%20공덕점`).
@@ -42,7 +59,7 @@ scraper/data/normalized/          2,212 stores (collected 2026-11-06)
 api/scripts/export-data.ts
    ├─▶ data/index.md + data/regions/     one Markdown file per 시/구, read by an AI from the repo link
    ├─▶ skills/starbucks-parking/         stores.csv + scripts/find.py (Python stdlib only), Claude Code / Codex skill
-   │      └─▶ mcp/server.py              MCP tool find_parking, runs the same find.py
+   │      └─▶ mcp/server.py              MCP tool find_parking, calls the same find.py
    └─▶ (archived) Fastify + Prisma + PostgreSQL API and a plain HTML/JS map
 ```
 
@@ -51,7 +68,7 @@ api/scripts/export-data.ts
 3. **Natural-language query parser** (`api/src/utils/queryParser.ts`): pulls location, minimum hours (`두시간`, `2시간`), parking type and drive-thru from a Korean query; location is geocoded with the Naver Local Search API.
 4. **REST API** (Fastify + Prisma + PostgreSQL) and a **map frontend** (plain HTML/JS). Archived: no longer deployed or maintained since the project moved to AI answers; the parser in `api/` is still what generates the data.
 5. **AI-readable data + skill**: `api/scripts/export-data.ts` writes `data/index.md`, one Markdown file per 시/구 under `data/regions/` (parking note, free time, Naver Map link per store) and `skills/starbucks-parking/stores.csv` for the Claude Code / Codex skill.
-6. **Tests + CI**: 24 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, a skill search smoke test, and an answer check of the search against a separate re-implementation (`eval/`), run by GitHub Actions.
+6. **Tests + CI**: 24 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, a skill search smoke test, an answer check of the search against a separate re-implementation (`eval/`), and a real MCP client calling the server, run by GitHub Actions.
 
 ## Numbers
 
@@ -81,7 +98,7 @@ api/scripts/export-data.ts
 
 ```bash
 # API + Postgres
-# api/.env: DATABASE_URL, plus optional NAVER_SEARCH_CLIENT_ID / NAVER_SEARCH_CLIENT_SECRET
+# api/.env: DATABASE_URL and DIRECT_URL (the same URL locally), plus optional NAVER_SEARCH_CLIENT_ID / NAVER_SEARCH_CLIENT_SECRET
 docker compose up -d postgres
 cd api && npm ci && npx prisma migrate dev && npm run dev
 
@@ -108,7 +125,7 @@ open frontend/index.html
 
 ## Tech stack
 
-TypeScript · Fastify · Prisma · PostgreSQL · Playwright · Google Maps JS API · Naver Local Search API · Docker · GitHub Actions · GitHub Pages · Render
+TypeScript · Fastify · Prisma · PostgreSQL · Playwright · Google Maps JS API · Naver Local Search API · Docker · GitHub Actions · MCP (Python)
 
 Design decisions (ADR, in Korean): [docs/adr/](docs/adr/README.md)
 

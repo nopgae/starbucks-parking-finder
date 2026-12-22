@@ -8,6 +8,7 @@ on:
       - "data/**"
       - "skills/**"
       - "eval/**"
+      - "mcp/**"
       - "scraper/data/normalized/**"
       - ".github/workflows/api-test.yml"
   pull_request:
@@ -16,6 +17,7 @@ on:
       - "data/**"
       - "skills/**"
       - "eval/**"
+      - "mcp/**"
       - "scraper/data/normalized/**"
   workflow_dispatch:
 
@@ -54,3 +56,10 @@ jobs:
       # find.py results vs answers recomputed from stores.csv by eval/reference.py; grader self-check
       - name: Skill search answer check
         run: python3 -m unittest discover -s ../eval
+
+      # Same check through the MCP tool, then a real client over stdio
+      - uses: astral-sh/setup-uv@v6
+      - name: MCP server
+        run: |
+          uv run --with "mcp>=2" python -m unittest discover -s ../eval
+          uv run --with "mcp>=2" python ../mcp/smoke_test.py
