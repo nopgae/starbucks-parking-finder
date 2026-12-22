@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import prisma from "../db/client";
 import { ParkingType } from "@prisma/client";
+import { boundingBox, haversine } from "../utils/geo";
 
 export async function storeRoutes(app: FastifyInstance) {
   // GET /stores — list with filters
@@ -72,12 +73,7 @@ export async function storeRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: "lat and lng are required" });
     }
 
-    // Bounding box pre-filter (1 degree ≈ 111km)
-    const delta = radiusKm / 111;
-    const where: Record<string, unknown> = {
-      lat: { gte: latNum - delta, lte: latNum + delta },
-      lng: { gte: lngNum - delta, lte: lngNum + delta },
-    };
+    const where: Record<string, unknown> = boundingBox(latNum, lngNum, radiusKm);
 
     if (drive_thru === "true") where.hasDriveThru = true;
 
@@ -150,19 +146,6 @@ export async function storeRoutes(app: FastifyInstance) {
 
     return reply.status(201).send(report);
   });
-}
-
-// Haversine distance in km
-function haversine(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 const storeSelect = {

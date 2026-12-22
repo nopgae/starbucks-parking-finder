@@ -9,6 +9,9 @@ test("station, free parking and minimum hours", () => {
     parkingType: "free",
     drivethru: false,
   });
+  // the hours and "무료로" are not the place
+  assert.equal(parseQuery("판교에서 두시간 이상 무료 주차").location, "판교");
+  assert.equal(parseQuery("홍대 근처 무료로 주차").location, "홍대");
 });
 
 test("digit hours and paid-ok wording", () => {
@@ -16,6 +19,7 @@ test("digit hours and paid-ok wording", () => {
   assert.equal(q.location, "판교역");
   assert.equal(q.minHours, 3);
   assert.equal(q.parkingType, "paid");
+  assert.equal(parseQuery("성수동 여섯시간 이상 주차").minHours, 6);
 });
 
 test("hours without a minimum constraint are ignored", () => {

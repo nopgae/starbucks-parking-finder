@@ -19,7 +19,10 @@ function parseHours(raw: string): number {
   return 1;
 }
 
-function extractLocation(query: string): string | null {
+function extractLocation(raw: string): string | null {
+  // "두시간" and "무료로" end like place names (…시, …로)
+  const query = raw.replace(/(\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*시간|[무유]료로?/g, " ");
+
   // Match place names ending in common Korean suffixes
   // Order matters: longer suffixes first to avoid partial matches
   const suffixes = [
@@ -56,7 +59,7 @@ function extractMinHours(query: string): number | null {
     query.includes("되는");
 
   const hasHours =
-    query.match(/(\d+|한|두|세|네|다섯)시간/) !== null;
+    query.match(/(\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)시간/) !== null;
 
   if (!hasHours) return null;
   if (!hasMinConstraint && !query.includes("이상")) return null;

@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import prisma from "../db/client";
 import { parseQuery } from "../utils/queryParser";
 import { geocode } from "../utils/geocode";
+import { boundingBox, haversine } from "../utils/geo";
 import { ParkingType } from "@prisma/client";
 
 // Extract max free parking hours from condition text
@@ -28,18 +29,6 @@ function extractParkingHours(condition: string | null): number | null {
     return 99;
 
   return null;
-}
-
-function haversine(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export async function searchRoutes(app: FastifyInstance) {
@@ -75,11 +64,7 @@ export async function searchRoutes(app: FastifyInstance) {
       }
 
       // 3. Build DB filter
-      const delta = radius / 111;
-      const where: Record<string, unknown> = {
-        lat: { gte: geo.lat - delta, lte: geo.lat + delta },
-        lng: { gte: geo.lng - delta, lte: geo.lng + delta },
-      };
+      const where: Record<string, unknown> = boundingBox(geo.lat, geo.lng, radius);
 
       if (parsed.drivethru) where.hasDriveThru = true;
 

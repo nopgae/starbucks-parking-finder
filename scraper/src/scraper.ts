@@ -252,11 +252,6 @@ async function run() {
       console.log(`        [${s.name}] → "${s.parking.parkInfo}"`);
     });
   }
-
-  // Save parking-only subset
-  const parkingPath = path.join(NORM_DIR, "stores-with-parking.json");
-  fs.writeFileSync(parkingPath, JSON.stringify(withParking, null, 2), "utf-8");
-  console.log(`\n      Parking subset saved → ${parkingPath}`);
 }
 
 run().catch((err) => {

@@ -21,45 +21,6 @@ const HEADERS = {
 const RAW_DIR = path.resolve(__dirname, "../data/raw");
 const NORM_DIR = path.resolve(__dirname, "../data/normalized");
 
-// Parking availability patterns (Korean)
-const NO_PARKING_PATTERNS = [
-  "주차 불가",
-  "주차불가",
-  "주차가 불가",
-  "주차 공간 없음",
-];
-
-function isParkingAvailable(parkInfo: string | null): boolean {
-  if (!parkInfo || parkInfo.trim() === "") return false;
-  return !NO_PARKING_PATTERNS.some((p) => parkInfo.includes(p));
-}
-
-// Extract parking type from park_info text
-function parseParkingType(parkInfo: string | null): "free" | "paid" | "validation" | "unavailable" | "unknown" {
-  if (!parkInfo) return "unknown";
-  if (!isParkingAvailable(parkInfo)) return "unavailable";
-
-  const text = parkInfo;
-  // 무료 = free
-  if (text.includes("무료") && !text.includes("유료")) return "free";
-  // 유료 = paid
-  if (text.includes("유료") && !text.includes("무료")) return "paid";
-  // 구매 시 / 영수증 / 스탬프 = validation (free with purchase)
-  if (
-    text.includes("구매 시") ||
-    text.includes("구매시") ||
-    text.includes("영수증") ||
-    text.includes("스탬프") ||
-    text.includes("이용 시") ||
-    text.includes("이용시")
-  )
-    return "validation";
-  // Both or ambiguous
-  if (text.includes("무료") && text.includes("유료")) return "validation";
-
-  return "unknown";
-}
-
 async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -126,7 +87,6 @@ async function run() {
     } catch (err) {
       errors++;
       console.log(`  [WARN] Failed for ${store.s_name} (${bizCd}): ${(err as Error).message}`);
-      enriched.push({ ...store, park_info: null, notice: null });
     }
 
     await sleep(120); // ~120ms between requests
@@ -135,7 +95,11 @@ async function run() {
   // Final save
   fs.writeFileSync(enrichedPath, JSON.stringify(enriched, null, 2), "utf-8");
   console.log(`\n[DONE] Enriched ${enriched.length} stores → ${enrichedPath}`);
-  console.log(`       Errors: ${errors}`);
+  if (errors > 0) {
+    // A failed store saved as "no note" would be skipped by the resume check and vanish from the data
+    console.error(`[ERROR] ${errors} stores failed; run npm run enrich again to retry them. ${normPath} not updated.`);
+    process.exit(1);
+  }
 
   // Build parking-specific normalized output
   // Keep every store that has a note, "주차 불가" included: the API parser classifies it, and dropping it
@@ -153,10 +117,7 @@ async function run() {
       sido: s.sido_name,
       gugun: s.gugun_name,
       phone: s.tel,
-      parking: {
-        type: parseParkingType(s.park_info as string | null),
-        info: s.park_info,
-      },
+      parking: { info: s.park_info },
       notice: s.notice,
       themeState: s.theme_state,
     }));
@@ -165,17 +126,7 @@ async function run() {
   fs.writeFileSync(normPath, JSON.stringify(parking, null, 2), "utf-8");
   fs.writeFileSync(path.join(NORM_DIR, "collected-at.txt"), new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }) + "\n");
 
-  const typeCount = parking.reduce(
-    (acc, s) => {
-      acc[s.parking.type] = (acc[s.parking.type] || 0) + 1;
-      return acc;
-    },
-    {} as Record<string, number>
-  );
-
-  console.log(`\n[STATS] Stores with parking available: ${parking.length}`);
-  console.log("        By type:", typeCount);
-  console.log(`        Saved → ${normPath}`);
+  console.log(`\n[STATS] Stores with a parking note: ${parking.length} → ${normPath}`);
 }
 
 run().catch((err) => {
