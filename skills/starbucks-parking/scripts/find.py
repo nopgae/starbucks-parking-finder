@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Find Starbucks Korea stores with parking near a place.
 
-  find.py --near 공덕                       stores around 공덕 (matched by store name, then dong/address)
+  find.py --near 공덕                       stores around 공덕 (구 name, then store name, then dong/address)
   find.py --near 판교 --type free --min-hours 2
   find.py --lat 37.544 --lng 126.951 --radius 1.5
   find.py --name 강남세곡DT                 one store's parking note
@@ -13,6 +13,7 @@ import csv
 import math
 import statistics
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 CSV = Path(__file__).resolve().parent.parent / "stores.csv"
@@ -51,18 +52,129 @@ def free_label(m: str) -> str:
     return "무료 최대 " + " ".join(p for p in (f"{h}시간" if h else "", f"{r}분" if r else "") if p)
 
 
-def show(i: int, row: dict, dist: float | None) -> None:
+@lru_cache(maxsize=1)  # the MCP server keeps running; the CSV is a fixed snapshot
+def load() -> list[dict]:
+    with CSV.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def query(s: str) -> str:
+    """What the user typed, without the words every store shares: "스타벅스 공덕점" → "공덕"."""
+    q = " ".join(s.replace("스타벅스", " ").split()).removesuffix("점").strip()
+    if not q:
+        raise ValueError(f"'{s}'에 찾을 이름이 없습니다. 매장 이름 일부나 동·구를 넣으세요.")
+    return q
+
+
+def area(r: dict) -> str:
+    return norm(r["dong"] + r["gugun"] + r["address"])
+
+
+def center(rows: list[dict]) -> tuple[float, float, list[float]]:
+    lat = statistics.median(float(r["lat"]) for r in rows)
+    lng = statistics.median(float(r["lng"]) for r in rows)
+    return lat, lng, [km(lat, lng, float(r["lat"]), float(r["lng"])) for r in rows]
+
+
+def locate(rows: list[dict], near: str) -> list[dict]:
+    """Stores whose center stands for the place. First rule that matches wins; [] if none does."""
+    text = query(near)
+    q = norm(text)
+    *before, last = text.lower().split()
+    # A 구/시/군 by its full name, so 마포구 is the district and not the one store named 마포구청역
+    gu = [r for r in rows if r["gugun"].split()[-1] == last and all(t in norm(r["sido"]) + area(r) for t in before)]
+    sidos = sorted({r["sido"] for r in gu})
+    if len(sidos) > 1:
+        raise ValueError(f"'{near}'는 여러 시도에 있습니다({', '.join(sidos)}). '{sidos[0]} {last}'처럼 시도를 붙이세요.")
+    if gu:
+        return gu
+    hits = [r for r in rows if q in norm(r["name"])] or [r for r in rows if q in area(r)]
+    if hits:
+        return hits
+    station = len(last) > 2 and last.endswith("역")
+    word = last[:-1] if station else last  # 공덕역 → 공덕, looked up in store names only
+    hits = [
+        r for r in rows
+        if word in norm(r["name"]) + ("" if station else area(r)) and all(w in norm(r["sido"] + r["name"]) + area(r) for w in before)
+    ]
+    if station and hits and statistics.median(center(hits)[2]) > 2:
+        return []  # the name is a whole city (인천역 → 인천): its center is not the station
+    return hits
+
+
+def show(i: int, row: dict, dist: float | None) -> list[str]:
     free = free_label(row["freeMinutes"])
     head = f"{i}. 스타벅스 {row['name']}점" + (f" ({dist:.1f}km)" if dist is not None else "")
-    print(f"{head} — {row['parking']}" + (f" · {free}" if free else ""))
-    print(f"   주소: {row['address']}")
-    print(f"   주차 안내 원문: {row['note']}")
-    print(f"   네이버 지도: {row['naverMap']}")
+    return [
+        f"{head} — {row['parking']}" + (f" · {free}" if free else ""),
+        f"   주소: {row['address']}",
+        f"   주차 안내 원문: {row['note']}",
+        f"   네이버 지도: {row['naverMap']}",
+    ]
+
+
+def search(
+    near: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    name: str | None = None,
+    parking_type: str = "any",
+    min_hours: float | None = None,
+    radius_km: float = 2.0,
+    limit: int = 10,
+) -> tuple[str, bool]:
+    """(result text, found the place or store). Raises ValueError on input that cannot be searched."""
+    if limit < 1:
+        raise ValueError("limit은 1 이상이어야 합니다.")
+    if not 0 < radius_km <= 500:  # also rejects nan
+        raise ValueError("radius는 0보다 크고 500 이하인 km 값이어야 합니다.")
+    if min_hours is not None and not min_hours >= 0:
+        raise ValueError("min_hours는 0 이상이어야 합니다.")
+    rows = load()
+
+    if name:
+        q = norm(query(name))
+        found = [r for r in rows if q in norm(r["name"])]
+        out = [f"데이터 기준일: {COLLECTED} · '{name}' 이름이 들어간 매장 {len(found)}곳 (주차 안내가 있는 매장만 데이터에 있음)"]
+        for i, r in enumerate(found[:limit], 1):
+            out += show(i, r, None)
+        return "\n".join(out), bool(found)
+
+    out = []
+    if lat is not None and lng is not None:
+        if not (33 <= lat <= 39 and 124 <= lng <= 132):
+            raise ValueError(f"좌표 {lat}, {lng}는 한국 밖입니다. 위도(33~39)와 경도(124~132) 순서를 확인하세요.")
+        origin = f"좌표 {lat}, {lng}"
+    elif lat is not None or lng is not None:
+        raise ValueError("lat과 lng는 함께 넣어야 합니다.")
+    elif near:
+        matches = locate(rows, near)
+        if not matches:
+            return f"'{near}'와 맞는 매장 이름·동·주소가 없음. 그 장소의 위도·경도를 --lat --lng로 넣어 다시 실행하세요.", False
+        lat, lng, dists = center(matches)
+        origin = f"'{near}' 매칭 {len(matches)}곳의 중심"
+        if max(dists) > 15:
+            regions = sorted({f"{r['sido']} {r['gugun']}" for r in matches})
+            out.append(f"주의: '{near}'가 여러 지역에 걸침({', '.join(regions[:6])}). 더 구체적인 이름이나 --lat --lng를 쓰세요.")
+    else:
+        raise ValueError("near, lat+lng, name 중 하나가 필요합니다.")
+
+    by_distance = sorted(((km(lat, lng, float(r["lat"]), float(r["lng"])), r) for r in rows), key=lambda x: x[0])
+    in_radius = [(d, r) for d, r in by_distance if d <= radius_km]
+    hits = [(d, r) for d, r in in_radius if r["parkingType"] in TYPES[parking_type] and free_ok(r, min_hours)]
+    out.append(f"데이터 기준일: {COLLECTED}")
+    out.append(f"기준: {origin} · 반경 {radius_km}km · 조건: {parking_type}" + (f", 무료 {min_hours}시간 이상" if min_hours else ""))
+    out.append(f"반경 안 주차 안내 매장 {len(in_radius)}곳 중 조건에 맞는 곳 {len(hits)}곳 (가까운 순)\n")
+    for i, (d, r) in enumerate(hits[:limit], 1):
+        out += show(i, r, d)
+    if not hits:
+        out.append("조건에 맞는 매장이 없음. --radius를 늘리거나 --type/--min-hours를 완화해 보세요.")
+    return "\n".join(out), True
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--near", help="place: store-name fragment, dong or gu (공덕, 판교, 성수동)")
+    ap.add_argument("--near", help="place: store-name fragment, station, dong or gu (공덕, 공덕역, 성수동, 서울 중구)")
     ap.add_argument("--lat", type=float)
     ap.add_argument("--lng", type=float)
     ap.add_argument("--radius", type=float, default=2.0, help="km, default 2")
@@ -71,49 +183,12 @@ def main() -> int:
     ap.add_argument("--min-hours", type=float, help="free parking for at least this many hours")
     ap.add_argument("--limit", type=int, default=10)
     a = ap.parse_args()
-
-    with CSV.open(encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-
-    if a.name:
-        hits = [r for r in rows if norm(a.name).removesuffix("점") in norm(r["name"])]
-        print(f"데이터 기준일: {COLLECTED} · '{a.name}' 이름이 들어간 매장 {len(hits)}곳 (주차 안내가 있는 매장만 데이터에 있음)")
-        for i, r in enumerate(hits[: a.limit], 1):
-            show(i, r, None)
-        return 0 if hits else 1
-
-    if a.lat is not None and a.lng is not None:
-        lat, lng, origin = a.lat, a.lng, f"좌표 {a.lat}, {a.lng}"
-    elif a.near:
-        q = norm(a.near).removesuffix("점")
-        matches = [r for r in rows if q in norm(r["name"])] or [r for r in rows if q in norm(r["dong"] + r["gugun"] + r["address"])]
-        if not matches:
-            print(f"'{a.near}'와 맞는 매장 이름·동·주소가 없음. 그 장소의 위도·경도를 --lat --lng로 넣어 다시 실행하세요.")
-            return 1
-        lat = statistics.median(float(r["lat"]) for r in matches)
-        lng = statistics.median(float(r["lng"]) for r in matches)
-        spread = max(km(lat, lng, float(r["lat"]), float(r["lng"])) for r in matches)
-        origin = f"'{a.near}' 매칭 {len(matches)}곳의 중심"
-        if spread > 15:
-            regions = sorted({f"{r['sido']} {r['gugun']}" for r in matches})
-            print(f"주의: '{a.near}'가 여러 지역에 걸침({', '.join(regions[:6])}). 더 구체적인 이름이나 --lat --lng를 쓰세요.")
-    else:
-        ap.error("--near, --lat/--lng, --name 중 하나가 필요합니다")
-
-    near = sorted(
-        ((km(lat, lng, float(r["lat"]), float(r["lng"])), r) for r in rows),
-        key=lambda x: x[0],
-    )
-    in_radius = [(d, r) for d, r in near if d <= a.radius]
-    hits = [(d, r) for d, r in in_radius if r["parkingType"] in TYPES[a.type] and free_ok(r, a.min_hours)]
-    print(f"데이터 기준일: {COLLECTED}")
-    print(f"기준: {origin} · 반경 {a.radius}km · 조건: {a.type}" + (f", 무료 {a.min_hours}시간 이상" if a.min_hours else ""))
-    print(f"반경 안 주차 안내 매장 {len(in_radius)}곳 중 조건에 맞는 곳 {len(hits)}곳 (가까운 순)\n")
-    for i, (d, r) in enumerate(hits[: a.limit], 1):
-        show(i, r, d)
-    if not hits:
-        print("조건에 맞는 매장이 없음. --radius를 늘리거나 --type/--min-hours를 완화해 보세요.")
-    return 0
+    try:
+        text, found = search(a.near, a.lat, a.lng, a.name, a.type, a.min_hours, a.radius, a.limit)
+    except ValueError as e:
+        ap.error(str(e))
+    print(text)
+    return 0 if found else 1
 
 
 if __name__ == "__main__":

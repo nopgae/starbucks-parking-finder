@@ -9,14 +9,16 @@ Register: claude mcp add starbucks-parking -- uv run /abs/path/mcp/server.py
 """
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
-FIND = Path(__file__).resolve().parent.parent / "skills" / "starbucks-parking" / "scripts" / "find.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "starbucks-parking" / "scripts"))
+from find import search  # noqa: E402
+
 mcp = MCPServer("starbucks-parking")
 
 
@@ -33,25 +35,16 @@ def find_parking(
 ) -> str:
     """Find Starbucks Korea stores with parking.
 
-    Give one of: `near` (store name fragment, dong or gu, e.g. 공덕, 판교, 성수동),
+    Give one of: `near` (store name fragment, station, dong or gu, e.g. 공덕, 공덕역, 성수동, 서울 중구),
     `lat`+`lng`, or `name` (one store's parking note).
     parking_type: any = parking exists, free = free or free with purchase, free-only = free without conditions.
     min_hours: free parking for at least this many hours.
     Returns each store's parking type, original parking note and a Naver Map link.
     """
-    args = [sys.executable, str(FIND), "--type", parking_type, "--radius", str(radius_km), "--limit", str(limit)]
-    if name:
-        args += ["--name", name]
-    elif lat is not None and lng is not None:
-        args += ["--lat", str(lat), "--lng", str(lng)]
-    elif near:
-        args += ["--near", near]
-    else:
-        return "near, lat+lng, name 중 하나가 필요합니다."
-    if min_hours is not None:
-        args += ["--min-hours", str(min_hours)]
-    out = subprocess.run(args, capture_output=True, text=True, timeout=30)
-    return (out.stdout + out.stderr).strip()
+    try:
+        return search(near, lat, lng, name, parking_type, min_hours, radius_km, limit)[0]
+    except ValueError as e:
+        raise ToolError(str(e)) from e
 
 
 if __name__ == "__main__":

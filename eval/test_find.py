@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from reference import answer  # noqa: E402
+from reference import answer, stores  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FIND = ROOT / "skills" / "starbucks-parking" / "scripts" / "find.py"
@@ -89,6 +89,39 @@ class FindMatchesReference(unittest.TestCase):
         # 정답이 0곳인 질의는 대조할 것이 없으니 질의를 바꿔야 한다
         for c in CASES:
             self.assertTrue(answer(**c).hits, c)
+
+    def test_place_wording(self) -> None:
+        # 사람이 흔히 쓰는 말이 기본 질의와 같은 기준점을 잡는지: 매장 목록이 같아야 한다
+        for said, same_as in [("공덕역", "공덕"), ("스타벅스 공덕점", "공덕"), ("마포구 공덕역", "공덕"), ("서울 송파구", "송파구")]:
+            with self.subTest(said):
+                self.assertEqual(parse(run_cli({"near": said})), parse(run_cli({"near": same_as})))
+
+    def test_district_name_is_the_district(self) -> None:
+        # '마포구'는 마포구청역점 한 곳이 아니라 구 전체 매장의 중심
+        n = sum(r["gugun"] == "마포구" for r in stores())
+        self.assertIn(f"'마포구' 매칭 {n}곳", run_cli({"near": "마포구"}))
+
+    def test_rejects_input_it_cannot_search(self) -> None:
+        for args, message in [
+            (["--near", "중구"], "시도를 붙이세요"),
+            (["--near", "점"], "찾을 이름이 없습니다"),
+            (["--near", "공덕", "--limit", "-1"], "limit"),
+            (["--near", "공덕", "--radius", "nan"], "radius"),
+            (["--near", "공덕", "--min-hours", "-3"], "min_hours"),
+            (["--lat", "37.5"], "함께"),
+            (["--lat", "127.1", "--lng", "37.4"], "한국 밖"),
+            ([], "하나가 필요합니다"),
+        ]:
+            with self.subTest(args):
+                r = subprocess.run([sys.executable, str(FIND), *args], capture_output=True, text=True)
+                self.assertEqual((r.returncode, r.stdout), (2, ""))
+                self.assertIn(message, r.stderr)
+
+    def test_whole_city_is_not_a_station(self) -> None:
+        # '인천'이 들어간 매장들의 중심은 인천역이 아니다 → 좌표를 달라고 한다
+        r = subprocess.run([sys.executable, str(FIND), "--near", "인천역"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("위도·경도", r.stdout)
 
     def test_mcp_tool(self) -> None:
         try:

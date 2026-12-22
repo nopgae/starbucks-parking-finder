@@ -22,6 +22,10 @@
 - 이 서버는 플러그인 마켓플레이스 [nopgae/claude-plugins](https://github.com/nopgae/claude-plugins)의 `starbucks-parking`에 들어 있습니다.
 - 대가: 실행에 `uv`(Python 3.10 이상과 `mcp` 패키지)가 필요합니다.
 
+## 바뀐 것 (2026-12-22)
+
+- 도구를 부를 때마다 `find.py`를 새 프로세스로 띄우던 것을, 서버가 `find.py`의 `search()`를 import해서 부르게 바꿨습니다. 검색 구현은 여전히 하나입니다. 데이터는 첫 호출 때 한 번 읽으므로 `stores.csv`를 바꾸면 서버를 다시 켜야 합니다.
+
 ## 어떻게 정했나
 
 - 누가 정했는지는 기록이 없습니다.
