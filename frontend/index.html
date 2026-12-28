@@ -1,66 +1,51 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>스타벅스 주차 찾기</title>
-  <link rel="stylesheet" href="css/style.css" />
-  <script src="config.js"></script>
-  <script>
-    (function () {
-      const s = document.createElement("script");
-      s.src = `https://maps.googleapis.com/maps/api/js?key=${GOOGLE_MAPS_API_KEY}&callback=onMapsReady&loading=async&libraries=marker`;
-      s.async = true;
-      document.head.appendChild(s);
-    })();
-  </script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>스벅 주차 찾기 — 주차 되는 스타벅스와 예상 주차비</title>
+  <meta name="description" content="동네나 역 이름을 넣으면 주차 되는 스타벅스와 머무는 시간만큼의 예상 주차비를 지도에서 보여 줍니다.">
+  <meta name="theme-color" content="#1b3fae">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231b3fae'/><text x='16' y='24' font-family='Arial' font-weight='700' font-size='22' fill='white' text-anchor='middle'>P</text></svg>">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-
-  <!-- Top bar -->
-  <div id="topbar">
-    <div id="logo">🟢 스타벅스 주차 찾기</div>
-
-    <!-- Natural language search -->
-    <div id="search-wrap">
-      <input
-        id="search-input"
-        type="text"
-        placeholder="강남역 근처에 무료 주차되는 스타벅스"
-        autocomplete="off"
-      />
-      <button id="search-btn">검색</button>
-    </div>
-
-    <!-- Filters -->
-    <div id="filter-bar">
-      <button class="filter-chip active" data-type="all">전체</button>
-      <button class="filter-chip" data-type="FREE">🟢 무료</button>
-      <button class="filter-chip" data-type="VALIDATION">🔵 조건부</button>
-      <button class="filter-chip" data-type="PAID">🟠 유료</button>
-      <button class="filter-chip" data-type="drive">드라이브스루</button>
-      <button id="locate-btn">📍 내 위치</button>
-    </div>
-  </div>
-
-  <!-- Map -->
-  <div id="map"></div>
-
-  <!-- Result panel (slides up on mobile) -->
-  <div id="result-panel" class="hidden">
-    <div id="result-header">
-      <span id="result-count"></span>
-      <button id="result-close">✕</button>
-    </div>
-    <div id="result-list"></div>
-  </div>
-
-  <!-- Store detail bottom sheet -->
-  <div id="detail-sheet" class="hidden">
-    <div id="detail-handle"></div>
-    <div id="detail-content"></div>
-  </div>
-
-  <script src="js/app.js"></script>
+  <main class="side">
+    <header>
+      <h1><span class="p" aria-hidden="true">P</span> 스벅 주차 찾기</h1>
+      <form id="form" role="search">
+        <label class="sr" for="q">동네, 역, 매장 이름</label>
+        <input id="q" type="search" placeholder="동네, 역, 매장 이름" autocomplete="off" enterkeyhint="search">
+        <button type="submit">찾기</button>
+      </form>
+      <button id="here" type="button" class="link">내 주변에서 찾기</button>
+      <div class="opts">
+        <label>머무는 시간
+          <select id="hours"><option value="1">1시간</option><option value="2" selected>2시간</option><option value="3">3시간</option><option value="4">4시간</option><option value="5">5시간</option><option value="6">6시간</option></select>
+        </label>
+        <label>주차 조건
+          <select id="type"><option value="any" selected>주차 되는 곳 모두</option><option value="free">무료 (구매 조건 포함)</option><option value="free-only">조건 없이 무료</option></select>
+        </label>
+        <label>거리
+          <select id="radius"><option value="1">1km</option><option value="2" selected>2km</option><option value="5">5km</option><option value="10">10km</option></select>
+        </label>
+        <label>순서
+          <select id="sort"><option value="near" selected>가까운 순</option><option value="fee">주차비 싼 순</option></select>
+        </label>
+      </div>
+    </header>
+    <p id="status" role="status" aria-live="polite">매장 정보를 불러오는 중</p>
+    <div id="picks" class="picks"></div>
+    <ol id="list"></ol>
+    <details id="none" hidden><summary></summary><ul></ul></details>
+    <footer>
+      <p>매장이 공개한 주차 안내를 <span id="collected"></span>에 모은 자료입니다. 예상 주차비는 무료 조건을 모두 채웠을 때 기준이고 실제와 다를 수 있으니, 가기 전에 매장에 확인하세요.</p>
+      <p>스타벅스 코리아와 관련 없는 개인 프로젝트입니다. <a href="https://github.com/nopgae/starbucks-parking-finder">코드와 AI 연결 방법</a></p>
+    </footer>
+  </main>
+  <div id="map" role="region" aria-label="매장 지도"><p class="key"><span class="FREE">무료</span><span class="VALIDATION">조건부 무료</span><span class="PAID">유료</span></p></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

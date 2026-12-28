@@ -1,3 +1,0 @@
-// Copy this file to config.js and fill in your keys (config.js is gitignored)
-const GOOGLE_MAPS_API_KEY = "YOUR_GOOGLE_MAPS_API_KEY";
-const API_BASE = "http://localhost:3000"; // or your production API URL

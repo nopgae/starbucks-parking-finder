@@ -47,6 +47,13 @@ claude mcp add starbucks-parking -- uv run /절대경로/starbucks-parking-finde
 uv run --with "mcp>=2" python mcp/smoke_test.py   # 실제 MCP 클라이언트로 서버를 띄워 도구 호출을 확인
 ```
 
+**4. 웹에서 보기.** AI 없이도 쓸 수 있는 화면입니다(`frontend/`). 동네나 역 이름을 넣으면 주차 되는 매장과 머무는 시간만큼의 예상 주차비를 지도와 목록으로 보여 줍니다. 서버 없이 브라우저 안에서 검색합니다.
+
+```bash
+python3 frontend/build.py                       # stores.csv → frontend/stores.json (시간별 주차비 포함)
+python3 -m http.server 8000 -d frontend         # http://localhost:8000
+```
+
 ## How it works
 
 The official store locator shows parking only as free-text notes per store, with no way to filter by "free parking for 2+ hours near X". This project collects that data, turns the free text into structured fields, and serves it through a searchable API and map.
@@ -62,15 +69,17 @@ api/scripts/export-data.ts
    ├─▶ data/index.md + data/regions/     one Markdown file per 시/구, read by an AI from the repo link
    ├─▶ skills/starbucks-parking/         stores.csv + scripts/find.py (Python stdlib only), Claude Code / Codex skill
    │      └─▶ mcp/server.py              MCP tool find_parking, calls the same find.py
-   └─▶ (archived) Fastify + Prisma + PostgreSQL API and a plain HTML/JS map
+   │      └─▶ frontend/                  static web page: same search in the browser, fees precomputed, Leaflet + OpenStreetMap
+   └─▶ (archived) Fastify + Prisma + PostgreSQL API
 ```
 
 1. **Data collection** (`scraper/`): found the JSON endpoint behind the official store-locator page (process in [REVERSE_ENGINEER.md](REVERSE_ENGINEER.md)), captured it with Playwright, then collected all stores with axios.
 2. **Parking parser** (`api/src/utils/parkingParser.ts`): turns Korean notes like `구매 시 2시간 가능` into structured fields: type (free / paid / validation / unavailable), longest free time in minutes, location, capacity, and conditions.
 3. **Natural-language query parser** (`api/src/utils/queryParser.ts`): pulls location, minimum hours (`두시간`, `2시간`), parking type and drive-thru from a Korean query; location is geocoded with the Naver Local Search API.
-4. **REST API** (Fastify + Prisma + PostgreSQL) and a **map frontend** (plain HTML/JS). Archived: no longer deployed or maintained since the project moved to AI answers; the parser in `api/` is still what generates the data.
+4. **REST API** (Fastify + Prisma + PostgreSQL). Archived: no longer deployed or maintained since the project moved to AI answers; the parser in `api/` is still what generates the data.
 5. **AI-readable data + skill**: `api/scripts/export-data.ts` writes `data/index.md`, one Markdown file per 시/구 under `data/regions/` (parking note, free time, Naver Map link per store) and `skills/starbucks-parking/stores.csv` for the Claude Code / Codex skill.
-6. **Tests + CI**: 24 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, a skill search smoke test, an answer check of the search against a separate re-implementation (`eval/`), and a real MCP client calling the server, run by GitHub Actions.
+6. **Web page** (`frontend/`): plain HTML/JS, no server and no API key. `build.py` writes the store data with the fee for 1 to 6 hours; `search.js` is a port of `find.py`, and a test asks both the same 75 questions and compares the stores and their order.
+7. **Tests + CI**: 24 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, a skill search smoke test, an answer check of the search against a separate re-implementation (`eval/`), and a real MCP client calling the server, run by GitHub Actions.
 
 ## Numbers
 
@@ -109,9 +118,9 @@ cd api && npm ci && npx prisma migrate dev && npm run dev
 # Tests (no DB or network needed)
 cd api && npm test
 
-# Frontend
-cp frontend/config.js.example frontend/config.js   # add your Google Maps key
-open frontend/index.html
+# Web page (no server or key needed) and its check against find.py
+python3 frontend/build.py && python3 -m http.server 8000 -d frontend
+node --test frontend/
 ```
 
 `npm run db:seed` reads `scraper/data/raw/stores-enriched.json`, which is gitignored (large). Regenerate it with `cd scraper && npm ci && npm run scrape && npm run enrich`.
@@ -129,7 +138,7 @@ open frontend/index.html
 
 ## Tech stack
 
-TypeScript · Fastify · Prisma · PostgreSQL · Playwright · Google Maps JS API · Naver Local Search API · Docker · GitHub Actions · MCP (Python)
+TypeScript · Fastify · Prisma · PostgreSQL · Playwright · Leaflet · OpenStreetMap · Naver Local Search API · Docker · GitHub Actions · MCP (Python)
 
 Design decisions (ADR, in Korean): [docs/adr/](docs/adr/README.md)
 

@@ -9,6 +9,7 @@ on:
       - "skills/**"
       - "eval/**"
       - "mcp/**"
+      - "frontend/**"
       - "scraper/data/normalized/**"
       - ".github/workflows/api-test.yml"
   pull_request:
@@ -18,6 +19,7 @@ on:
       - "skills/**"
       - "eval/**"
       - "mcp/**"
+      - "frontend/**"
       - "scraper/data/normalized/**"
   workflow_dispatch:
 
@@ -32,7 +34,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: api/package-lock.json
 
@@ -56,6 +58,9 @@ jobs:
       # find.py results vs answers recomputed from stores.csv by eval/reference.py; grader self-check
       - name: Skill search answer check
         run: python3 -m unittest discover -s ../eval
+
+      # the web page's search against find.py
+      - run: node --test ../frontend/search.test.mjs
 
       # Same check through the MCP tool, then a real client over stdio
       - uses: astral-sh/setup-uv@v6
