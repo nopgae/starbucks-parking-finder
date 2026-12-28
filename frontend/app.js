@@ -2,15 +2,20 @@ import { around, center, feeFor, locate, placeText } from './search.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; }; // text only: notes never become HTML
+const link = (text, href) => { const a = el('a', '', text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; };
 const KIND = { FREE: '무료', VALIDATION: '조건부 무료', PAID: '유료', UNKNOWN: '요금 안내 없음' };
-const OPTS = ['hours', 'type', 'radius', 'sort'];
-let stores = [], at = null; // at: { lat, lng, label, me } = what is being looked around
-let pins = {};
+const USUAL = { hours: '2', type: 'any', radius: '2', sort: 'near' };
+const opt = $('form').elements; // opt.hours.value etc., radio group and selects alike
+let stores = [], at = null; // at: { lat, lng, label, text } = what is being looked around; text only for a typed place
+let pins = {}, chosen = '';
 
 const map = window.L?.map('map', { zoomControl: false }).setView([37.55, 126.99], 12); // the list works without the map
 if (map) {
   L.control.zoom({ position: 'topright' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+  map.on('zoomend', () => declutter());
+  map.on('dragend', () => { $('again').hidden = !stores.length; });
 } else $('map').append('지도를 불러오지 못했습니다. 목록은 그대로 쓸 수 있습니다.');
 const layer = map && L.layerGroup().addTo(map);
 
@@ -21,40 +26,68 @@ const freeText = (m) => {
   return m ? `무료 최대 ${[h && `${h}시간`, r && `${r}분`].filter(Boolean).join(' ')}` : '';
 };
 // "0원" alone would hide the condition (건대스타시티: spend 50,000 won)
-const feeText = (r, f) => (f === null ? '안내문 확인' : (r.parkingType === 'VALIDATION' ? '조건 채우면 ' : '') + (f ? `약 ${won(f)}` : won(f)));
-const lines = (note) => note.split(/\s+(?=[2-9]\s?\.\s*[가-힣])/); // the notes are numbered lists written in one line
-const naver = (r) => 'https://map.naver.com/p/search/' + encodeURIComponent(`스타벅스 ${r.name}점`);
+const feeWords = (r, f) => (f === null ? ['안내문 확인', ''] : [(f ? '약 ' : '') + won(f), r.parkingType === 'VALIDATION' ? '조건 채우면 ' : '']);
+const lines = (note) => note.split(/\s+(?=[2-9]\s?\.+\s*[가-힣])/); // the notes are numbered lists written in one line
+// what decides the visit: price, condition, days it is closed, cars it does not take. The full note stays one tap away
+const KEY = /조건|무료|유료|\d\s*원|만원|천원|평일|주말|공휴일|불가|제외|기계식|소형|만\s*가능|시간/;
+
+const say = (text, ...more) => $('status').replaceChildren(el('p', '', text), ...(more.length ? [el('p', '', ...more)] : []));
+const choices = (texts, run) => $('picks').replaceChildren(...texts.map((t) => { const b = el('button', '', t); b.type = 'button'; b.onclick = () => run(t); return b; }));
+
+// Prices that would cover each other: the first in the list (nearest or cheapest) and the chosen one keep theirs, the others shrink to a dot
+const declutter = () => {
+  const put = [], ids = Object.keys(pins).sort((a, b) => (b === chosen) - (a === chosen) || pins[a].rank - pins[b].rank);
+  for (const id of ids) {
+    const e = pins[id].getElement(), { x, y } = map.latLngToContainerPoint(pins[id].getLatLng());
+    e.classList.remove('dot');
+    const w = e.offsetWidth / 2, box = [x - w, y - 14, x + w, y + 14];
+    if (put.some((b) => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) e.classList.add('dot'); else put.push(box);
+    pins[id].setZIndexOffset(id === chosen ? 1000 : e.classList.contains('dot') ? -1000 : 0); // a dot never covers a price
+  }
+};
 
 const pick = (id, from) => {
+  chosen = id;
   document.querySelectorAll('.on').forEach((e) => e.classList.remove('on'));
-  const li = $('s' + id), pin = pins[id];
-  li?.classList.add('on');
-  pin?.getElement()?.classList.add('on');
-  if (from === 'map') li?.scrollIntoView({ block: 'start' });
-  else if (pin) map.panTo(pin.getLatLng());
+  $('s' + id)?.classList.add('on');
+  Object.entries(pins).forEach(([k, p]) => { if (k === id) p.getElement().classList.add('on'); });
+  if (from === 'map') $('s' + id)?.scrollIntoView({ block: 'start' });
+  else if (pins[id]) map.panTo(pins[id].getLatLng());
+  if (map) declutter();
 };
 
 const card = ({ r, d }, hours) => {
-  const f = feeFor(r, hours), name = el('button', '', r.name); name.type = 'button';
-  const go = el('a', 'go', '네이버 지도에서 보기'); go.href = naver(r); go.target = '_blank'; go.rel = 'noopener';
+  const f = feeFor(r, hours), [fee, before] = feeWords(r, f), name = el('button', '', r.name); name.type = 'button';
+  const all = lines(r.note), key = all.filter((t) => KEY.test(t)), note = (ts) => el('p', 'note', ...ts.map((t) => el('span', '', t)));
   const li = el('li', '',
-    el('div', 'top', el('h2', '', name), el('span', f === null ? 'fee no' : 'fee', feeText(r, f))),
+    el('div', 'top', el('h2', '', name), el('span', f === null ? 'fee no' : 'fee', ...(before ? [el('small', '', before)] : []), fee)),
     el('p', 'meta ' + r.parkingType, el('b', '', KIND[r.parkingType]), [freeText(r.freeMinutes), `${d.toFixed(1)}km`].filter(Boolean).map((t) => ` · ${t}`).join('')),
-    el('p', 'note', ...lines(r.note).map((t) => el('span', '', t))), go);
+    note(key.length ? key.map((t) => t.replace(/^\d\s?\.+\s*/, '')) : all),
+    el('div', 'go', link('길찾기', `https://map.kakao.com/link/to/${encodeURIComponent(`스타벅스 ${r.name}점`)},${r.lat},${r.lng}`),
+      link('네이버 지도', 'https://map.naver.com/p/search/' + encodeURIComponent(`스타벅스 ${r.name}점`))));
+  if (key.length && key.length < all.length) {
+    const more = el('button', '', '안내문 전체'), full = note(all); more.type = 'button'; full.classList.add('all'); full.hidden = true; more.ariaExpanded = 'false';
+    more.onclick = (e) => { e.stopPropagation(); full.hidden = !full.hidden; more.ariaExpanded = String(!full.hidden); };
+    li.lastChild.append(more); li.append(full);
+  }
   li.id = 's' + r.id;
-  li.onclick = (e) => { if (!e.target.closest('a')) pick(r.id, 'list'); };
+  li.onclick = (e) => { if (!e.target.closest('a, .all')) pick(r.id, 'list'); };
   return li;
 };
 
-const choices = (texts, run) => $('picks').replaceChildren(...texts.map((t) => { const b = el('button', '', t); b.type = 'button'; b.onclick = () => run(t); return b; }));
-
 const render = (fit) => {
-  layer?.clearLayers(); pins = {}; $('picks').replaceChildren(); $('list').replaceChildren(); $('none').hidden = true;
+  layer?.clearLayers(); pins = {}; chosen = ''; $('picks').replaceChildren(); $('list').replaceChildren(); $('none').hidden = $('again').hidden = true;
   if (!at) return;
-  const [hours, radius] = [+$('hours').value, +$('radius').value];
-  const { hits, none } = around(stores, { ...at, radius, hours, type: $('type').value, sort: $('sort').value });
-  $('status').textContent = hits.length ? `${at.label} ${radius}km 안 ${hits.length}곳, ${hours}시간 예상 주차비` : `${at.label} ${radius}km 안에는 조건에 맞는 곳이 없습니다.`;
-  if (!hits.length && radius < 10) choices([`${radius < 5 ? 5 : 10}km까지 넓히기`], () => { $('radius').value = radius < 5 ? 5 : 10; update(true); });
+  const hours = +opt.hours.value, radius = +opt.radius.value;
+  const { hits, none } = around(stores, { ...at, radius, hours, type: opt.type.value, sort: opt.sort.value });
+  const cheap = hits.filter(({ r }) => feeFor(r, hours) !== null).sort((a, b) => feeFor(a.r, hours) - feeFor(b.r, hours) || a.d - b.d)[0];
+  if (hits.length) {
+    say(`${at.label} ${radius}km 안 ${hits.length}곳`, ...(cheap ? [`${hours}시간 가장 싼 곳: `, el('b', '', cheap.r.name), ' ' + feeWords(cheap.r, feeFor(cheap.r, hours)).reverse().join('')] : []));
+  } else {
+    say(`${at.label} ${radius}km 안에는 조건에 맞는 곳이 없습니다.`);
+    const next = radius < 5 ? 5 : 10;
+    if (radius < 10) choices([`${next}km까지 넓히기`], () => { opt.radius.value = next; update(true); });
+  }
   $('list').replaceChildren(...hits.map((x) => card(x, hours)));
   if (none.length) {
     $('none').hidden = false;
@@ -62,41 +95,47 @@ const render = (fit) => {
     $('none').lastElementChild.replaceChildren(...none.map(({ r, d }) => el('li', '', `${r.name} (${d.toFixed(1)}km)`)));
   }
   if (!map) return;
+  L.circle(at, { radius: radius * 1000, color: '#17203a', weight: 1.5, opacity: .45, dashArray: '5 6', fill: false, interactive: false }).addTo(layer);
   if (at.me) L.marker(at, { icon: L.divIcon({ className: 'me' }), title: '내 위치', keyboard: false }).addTo(layer);
-  for (const { r } of hits) {
-    const f = feeFor(r, hours), label = f === null ? 'P' : won(f);
-    pins[r.id] = L.marker(r, { icon: L.divIcon({ className: 'pin ' + r.parkingType, html: label, iconSize: null }), title: `${r.name}, ${KIND[r.parkingType]}, ${feeText(r, f)}`, riseOnHover: true }).on('click', () => pick(r.id, 'map')).addTo(layer);
-  }
-  if (fit) map.fitBounds(hits.length ? L.latLngBounds(hits.map(({ r }) => [r.lat, r.lng])).extend(at) : L.latLng(at).toBounds(radius * 2000), { padding: [40, 40], maxZoom: 16 });
+  hits.forEach(({ r }, rank) => {
+    const f = feeFor(r, hours), [fee, before] = feeWords(r, f);
+    pins[r.id] = L.marker(r, { icon: L.divIcon({ className: 'pin ' + r.parkingType, html: f === null ? 'P' : won(f), iconSize: null }), title: `${r.name}, ${KIND[r.parkingType]}, ${before}${fee}`, riseOnHover: true })
+      .on('click', () => pick(r.id, 'map')).addTo(layer);
+    pins[r.id].rank = rank;
+  });
+  if (fit) map.fitBounds(hits.length ? L.latLngBounds(hits.map(({ r }) => [r.lat, r.lng])).extend(at) : L.latLng(at).toBounds(radius * 2000), { padding: [36, 36], maxZoom: 16, animate: false });
+  declutter();
 };
 
-// the address keeps the search, so a result can be shared; a position from the device is never put there
+// the address keeps a typed search, so a result can be shared; a position from the device or the map is never put there
 const update = (fit) => {
   const p = new URLSearchParams();
-  if (at && !at.me) p.set('q', $('q').value.trim());
-  for (const k of OPTS) if ($(k).value !== $(k).querySelector('[selected]').value) p.set(k, $(k).value);
+  if (at?.text) p.set('q', at.text);
+  for (const k in USUAL) if (opt[k].value !== USUAL[k]) p.set(k, opt[k].value);
   history.replaceState(null, '', p.size ? '?' + p : location.pathname);
   render(fit);
 };
 
 const find = (text) => {
-  $('q').value = text;
+  opt.q.value = text;
   const { rows, sidos } = locate(stores, text);
-  at = rows.length ? { ...center(rows), label: placeText(text) } : null;
+  at = rows.length ? { ...center(rows), label: placeText(text), text: text.trim() } : null;
   update(true);
-  if (sidos) { $('status').textContent = '여러 지역에 있는 이름입니다. 어디인가요?'; choices(sidos, find); }
-  else if (!at) $('status').textContent = text.trim() ? `'${text.trim()}'에 맞는 곳을 찾지 못했습니다. 동 이름이나 가까운 역 이름으로 찾아보세요.` : '동네나 역 이름을 넣어 주세요.';
-  else if (Math.max(...at.dists) > 15) $('status').textContent += '. 같은 이름이 여러 지역에 있으니 시·구를 붙이면 더 정확합니다.';
+  if (sidos) { say('여러 지역에 있는 이름입니다. 어디인가요?'); choices(sidos, find); }
+  else if (!at) say(text.trim() ? `'${text.trim()}'에 맞는 곳을 찾지 못했습니다. 동 이름이나 가까운 역 이름으로 찾아보세요.` : '동네나 역 이름을 넣어 주세요.');
+  else if (Math.max(...at.dists) > 15) $('status').append(el('p', '', '같은 이름이 여러 지역에 있습니다. 시·구를 붙이면 더 정확합니다.'));
 };
+const findAt = (point, fit) => { opt.q.value = ''; at = point; update(fit); };
 
-$('form').onsubmit = (e) => { e.preventDefault(); if (stores.length) { find($('q').value); $('q').blur(); } };
-for (const k of OPTS) $(k).onchange = () => { if (at) update(k === 'radius'); };
+$('form').onsubmit = (e) => { e.preventDefault(); if (stores.length) { find(opt.q.value); opt.q.blur(); } };
+$('form').onchange = (e) => { if (at && e.target.name in USUAL) update(e.target.name === 'radius'); };
+$('again').onclick = () => { const { lat, lng } = map.getCenter(); findAt({ lat, lng, label: '지도 가운데' }, false); };
 $('here').onclick = () => {
   if (!stores.length) return;
-  $('status').textContent = '내 위치를 확인하는 중';
+  say('내 위치를 확인하는 중');
   navigator.geolocation.getCurrentPosition(
-    ({ coords: { latitude: lat, longitude: lng } }) => { $('q').value = ''; at = { lat, lng, label: '내 주변', me: true }; update(true); },
-    () => { $('status').textContent = '내 위치를 알 수 없습니다. 브라우저에서 위치 권한을 허용하거나 동네 이름으로 찾아보세요.'; }, { timeout: 10000 });
+    ({ coords: { latitude: lat, longitude: lng } }) => findAt({ lat, lng, label: '내 주변', me: true }, true),
+    () => say('내 위치를 알 수 없습니다. 브라우저에서 위치 권한을 허용하거나 동네 이름으로 찾아보세요.'), { timeout: 10000 });
 };
 
 try {
@@ -105,9 +144,14 @@ try {
   const data = await res.json(), p = new URLSearchParams(location.search);
   stores = data.stores;
   $('collected').textContent = data.collected;
-  for (const k of OPTS) if ([...$(k).options].some((o) => o.value === p.get(k))) $(k).value = p.get(k);
+  const names = [...new Set(stores.map((r) => `${r.sido} ${r.gugun}`)), ...new Set(stores.map((r) => r.dong).filter((d) => /[동읍면]$/.test(d))), ...stores.map((r) => r.name)];
+  $('q').oninput = () => {
+    const q = opt.q.value.trim();
+    $('names').replaceChildren(...(q ? names.filter((n) => n.includes(q)).sort((a, b) => a.indexOf(q) - b.indexOf(q) || a.length - b.length).slice(0, 8) : []).map((n) => { const o = el('option'); o.value = n; return o; }));
+  };
+  for (const k in USUAL) { const had = opt[k].value; if (p.get(k)) { opt[k].value = p.get(k); if (!opt[k].value) opt[k].value = had; } } // an unknown value in the address: keep the usual one
   if (p.get('q')) find(p.get('q'));
-  else { $('status').textContent = '어디에 주차할까요?'; choices(['강남역', '성수동', '판교', '홍대입구역', '부산 해운대구'], find); }
+  else { say('어디에 주차할까요?', '머무는 시간만큼의 예상 주차비를 비교해 드립니다.'); choices(['강남역', '성수동', '판교', '홍대입구역', '부산 해운대구'], find); }
 } catch {
-  $('status').textContent = '매장 정보를 불러오지 못했습니다. 새로고침해 주세요.';
+  say('매장 정보를 불러오지 못했습니다. 새로고침해 주세요.');
 }

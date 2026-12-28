@@ -13,29 +13,34 @@
 <body>
   <main class="side">
     <header>
-      <h1><span class="p" aria-hidden="true">P</span> 스벅 주차 찾기</h1>
-      <form id="form" role="search">
-        <label class="sr" for="q">동네, 역, 매장 이름</label>
-        <input id="q" type="search" placeholder="동네, 역, 매장 이름" autocomplete="off" enterkeyhint="search">
-        <button type="submit">찾기</button>
-      </form>
-      <button id="here" type="button" class="link">내 주변에서 찾기</button>
-      <div class="opts">
-        <label>머무는 시간
-          <select id="hours"><option value="1">1시간</option><option value="2" selected>2시간</option><option value="3">3시간</option><option value="4">4시간</option><option value="5">5시간</option><option value="6">6시간</option></select>
-        </label>
-        <label>주차 조건
-          <select id="type"><option value="any" selected>주차 되는 곳 모두</option><option value="free">무료 (구매 조건 포함)</option><option value="free-only">조건 없이 무료</option></select>
-        </label>
-        <label>거리
-          <select id="radius"><option value="1">1km</option><option value="2" selected>2km</option><option value="5">5km</option><option value="10">10km</option></select>
-        </label>
-        <label>순서
-          <select id="sort"><option value="near" selected>가까운 순</option><option value="fee">주차비 싼 순</option></select>
-        </label>
+      <div class="brand">
+        <h1><span class="p" aria-hidden="true">P</span> 스벅 주차 찾기</h1>
+        <button id="here" type="button">내 주변</button>
       </div>
+      <form id="form" role="search">
+        <div class="search">
+          <label class="sr" for="q">동네, 역, 매장 이름</label>
+          <input id="q" name="q" type="search" placeholder="동네, 역, 매장 이름" autocomplete="off" enterkeyhint="search" list="names">
+          <datalist id="names"></datalist>
+          <button type="submit">찾기</button>
+        </div>
+        <fieldset class="hours">
+          <legend>머무는 시간</legend>
+          <label><input type="radio" name="hours" value="1"><span>1</span></label>
+          <label><input type="radio" name="hours" value="2" checked><span>2</span></label>
+          <label><input type="radio" name="hours" value="3"><span>3</span></label>
+          <label><input type="radio" name="hours" value="4"><span>4</span></label>
+          <label><input type="radio" name="hours" value="5"><span>5</span></label>
+          <label><input type="radio" name="hours" value="6"><span>6시간</span></label>
+        </fieldset>
+        <div class="opts">
+          <select name="type" aria-label="주차 조건"><option value="any">주차 되는 곳 모두</option><option value="free">무료 (조건 포함)</option><option value="free-only">조건 없이 무료</option></select>
+          <select name="radius" aria-label="거리"><option value="1">1km 안</option><option value="2" selected>2km 안</option><option value="5">5km 안</option><option value="10">10km 안</option></select>
+          <select name="sort" aria-label="순서"><option value="near">가까운 순</option><option value="fee">싼 순</option></select>
+        </div>
+      </form>
     </header>
-    <p id="status" role="status" aria-live="polite">매장 정보를 불러오는 중</p>
+    <div id="status" role="status" aria-live="polite"><p>매장 정보를 불러오는 중</p></div>
     <div id="picks" class="picks"></div>
     <ol id="list"></ol>
     <details id="none" hidden><summary></summary><ul></ul></details>
@@ -44,7 +49,11 @@
       <p>스타벅스 코리아와 관련 없는 개인 프로젝트입니다. <a href="https://github.com/nopgae/starbucks-parking-finder">코드와 AI 연결 방법</a></p>
     </footer>
   </main>
-  <div id="map" role="region" aria-label="매장 지도"><p class="key"><span class="FREE">무료</span><span class="VALIDATION">조건부 무료</span><span class="PAID">유료</span></p></div>
+  <div id="stage">
+    <div id="map" role="region" aria-label="매장 지도"></div>
+    <button id="again" type="button" hidden>이 위치에서 다시 찾기</button>
+    <p class="key"><span class="FREE">무료</span><span class="VALIDATION">조건부 무료</span><span class="PAID">유료</span></p>
+  </div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script type="module" src="app.js"></script>
 </body>
