@@ -165,6 +165,11 @@ def search(
         matches = locate(rows, near)
         if not matches:
             return f"'{near}'와 맞는 매장 이름·동·주소가 없음. 그 장소의 위도·경도를 --lat --lng로 넣어 다시 실행하세요.", False
+        q = norm(query(near).split()[-1])
+        unavailable = [r["name"] for r in matches if q in norm(r["name"]) and r["parkingType"] == "UNAVAILABLE"]
+        if unavailable and parking_type != "all":  # say it: the store asked about would silently be missing below
+            more = f" 외 {len(unavailable) - 5}곳" if len(unavailable) > 5 else ""
+            out.append(f"이름이 맞지만 주차 불가라 아래 목록에서 뺀 매장: {', '.join(unavailable[:5])}{more}")
         lat, lng, dists = center(matches)
         origin = f"'{near}' 매칭 {len(matches)}곳의 중심"
         if max(dists) > 15:

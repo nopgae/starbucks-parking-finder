@@ -134,5 +134,21 @@ class FindMatchesReference(unittest.TestCase):
                 self.check(c, server.find_parking(**c, limit=ALL))
 
 
+class UnavailableNamed(unittest.TestCase):
+    """물어본 매장이 주차 불가면 말없이 빼지 않고 이름을 알린다. 안 알리면 AI가 "그 매장은 자료에 없다"고 답했다."""
+
+    def run_find(self, *args: str) -> str:
+        return subprocess.run([sys.executable, str(FIND), *args], capture_output=True, text=True, check=True).stdout
+
+    def test_says_which_store_was_left_out(self) -> None:
+        note = "이름이 맞지만 주차 불가라 아래 목록에서 뺀 매장: "
+        want = {r["name"] for r in stores() if "가로수길" in r["name"] and r["parkingType"] == "UNAVAILABLE"}
+        told = self.run_find("--near", "가로수길점").split(note)[1].splitlines()[0]
+        self.assertEqual((set(told.split(", ")), "가로수길" in want), (want, True))
+        self.assertIn("외 ", self.run_find("--near", "강남").split(note)[1].splitlines()[0])  # 다섯 곳이 넘으면 줄인다
+        self.assertNotIn(note, self.run_find("--near", "공덕"))  # 뺀 매장 없음
+        self.assertNotIn(note, self.run_find("--near", "가로수길점", "--type", "all"))  # 목록에 나온다
+
+
 if __name__ == "__main__":
     unittest.main()
