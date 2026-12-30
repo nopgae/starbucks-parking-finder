@@ -138,6 +138,18 @@ test('the card shows the steps of a note and the reply names one store with the 
   assert.deepEqual(terms('4.주차조건-조건부 무료(영수증 1만원이상 1시간, 2만원이상 2시간, 5만원이상 3시간 무료)'), ['1만원 이상 → 1시간', '2만원 이상 → 2시간', '5만원 이상 → 3시간']);
   assert.deepEqual(terms('4.주차조건-구매시 1시간 무료 파트너등록(이후 10분에 700원)'), ['구매 시 → 1시간']);
   assert.deepEqual(terms('4.주차조건: 유료주차 (최초 30분 : 3,000원 / 추가 10분당 : 1,000원)'), []); // a price list is not a condition
+  // a step that drops the least amount says "buy anything"; a note split by day is not one rule: these give the note itself, not a step
+  assert.deepEqual(terms('4.주차조건-만원이상 구매고객 1시간 무료'), ['만원 이상 → 1시간']);
+  assert.deepEqual(terms('4.주차조건: 12,000원 이상 제품 구매 시 1시간 무료'), ['12,000원 이상 → 1시간']);
+  assert.deepEqual(terms('4.주차조건-평일 무료 / 주말 1만원 이상 구매 시 2시간 무료'), []);
+  assert.deepEqual(terms('4.주차조건-1만원 이상 구매시 1시간 무료(1만원당 1시간, 최대 4시간)'), []);
+  assert.deepEqual(terms('4.주차조건 - 구매시 최대 1시간 30분, 이후 10분당 500원'), ['구매 시 → 1시간 30분']);
+  assert.deepEqual(terms('4.주차조건- 유료(영수증제출시최초 1시간 4천원 이후 30분당 2천원 추가요금 )'), []);
+  assert.deepEqual(terms('구매 시 1시간, 1만원 이상 2시간, 2만원 이상 최대 3시간 지원 가능'), []); // the steps alone would hide the first one
+  const made = stores.filter((r) => terms(r.note).length), part = (r) => r.note.split('[주차]').pop();
+  assert.ok(made.length > 300, `${made.length} stores with steps`);
+  assert.deepEqual(made.filter((r) => /원\s*(이상|이하|미만)/.test(part(r)) && !terms(r.note).some((x) => x.includes('원'))).map((r) => r.name), []);
+  assert.deepEqual(made.filter((r) => /평일|주말|공휴일|휴일|주중|요일/.test(part(r))).map((r) => r.name), []);
   const reply = ask(stores, '판교역 근처 주차'), { best } = reply, fee = (r) => r.fees[reply.hours - 1];
   assert.equal(best.why, '가장 가까운 무료 주차');
   assert.deepEqual([best.r.parkingType, fee(best.r)], ['FREE', 0]);

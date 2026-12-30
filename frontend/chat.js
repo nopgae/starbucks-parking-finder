@@ -136,13 +136,20 @@ const sentence = (r) => {
   }[r.parkingType];
 };
 
-/** The purchase steps of a note as short lines: "2만원 이상 → 2시간". [] when the note has no such step; nothing is made up. */
+/**
+ * The purchase steps of a note as short lines: "2만원 이상 → 2시간". [] unless every step is certain: a wrong short line misleads more than
+ * the note does, so a note that depends on the day, prices per amount ("1만원당"), or has an amount this cannot pair with a time gives [].
+ */
 export const terms = (note) => {
   const t = note.split('[주차]').pop();
-  const steps = [...t.matchAll(/(\d[\d,]*\s*(?:만|천)?\s*원)\s*(이상|이하|미만)\s*(?:구매|결제|이용)?\s*(?:시|고객)?\s*[:\-,]?\s*(?:최대\s*)?(\d+)\s*(시간|분)/g)].map((m) => `${m[1].replace(/\s/g, '')} ${m[2]} → ${m[3]}${m[4]}`);
-  if (steps.length) return uniq(steps);
-  const m = t.match(/(구매|결제|영수증|차량\s*등록)[^0-9/]{0,8}?(\d+)\s*(시간|분)/);
-  return m ? [`${{ 구매: '구매 시', 결제: '결제 시', 영수증: '영수증 제시' }[m[1]] ?? '차량 등록'} → ${m[2]}${m[3]}`] : [];
+  if (/평일|주말|공휴일|휴일|주중|[월화수목금토일]요일|원\s*당|유료/.test(t)) return [];
+  const TIME = '(\\d+\\s*시간(?:\\s*\\d+\\s*분)?|\\d+\\s*분)(?!\\s*(?:당|마다|초과|이내|이후|\\d[\\d,]*\\s*[천만]?\\s*원))'; // not a rate, not a price for that time
+  const steps = [...t.matchAll(new RegExp('(\\d[\\d,]*\\s*(?:만|천)?\\s*원|만\\s*원|천\\s*원)\\s*(이상|이하|미만)[^0-9/,→]{0,12}?' + TIME, 'g'))].map((m) => `${m[1].replace(/\s/g, '')} ${m[2]} → ${m[3].replace(/\s+/g, ' ')}`);
+  const amounts = t.match(/원\s*(이상|이하|미만)/g)?.length ?? 0;
+  const plain = [...t.matchAll(new RegExp('(구매|결제|영수증|차량\\s*등록)[^0-9/,원]{0,8}?' + TIME, 'g'))].filter((m) => !/원\s*(이상|이하|미만)/.test(t.slice(Math.max(0, m.index - 14), m.index))); // a time for buying anything
+  if (amounts) return steps.length === amounts && !plain.length ? uniq(steps) : []; // "구매 시 1시간, 1만원 이상 2시간": steps alone would drop the first
+  const m = plain[0];
+  return m ? [`${{ 구매: '구매 시', 결제: '결제 시', 영수증: '영수증 제시' }[m[1]] ?? '차량 등록'} → ${m[2].replace(/\s+/g, ' ')}`] : [];
 };
 
 /** The one store to look at first, and in words how it was chosen. Only the fee worked out from the note, the kind and the distance decide. */
