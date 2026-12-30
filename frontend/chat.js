@@ -136,12 +136,35 @@ const sentence = (r) => {
   }[r.parkingType];
 };
 
+/** The purchase steps of a note as short lines: "2만원 이상 → 2시간". [] when the note has no such step; nothing is made up. */
+export const terms = (note) => {
+  const t = note.split('[주차]').pop();
+  const steps = [...t.matchAll(/(\d[\d,]*\s*(?:만|천)?\s*원)\s*(이상|이하|미만)\s*(?:구매|결제|이용)?\s*(?:시|고객)?\s*[:\-,]?\s*(?:최대\s*)?(\d+)\s*(시간|분)/g)].map((m) => `${m[1].replace(/\s/g, '')} ${m[2]} → ${m[3]}${m[4]}`);
+  if (steps.length) return uniq(steps);
+  const m = t.match(/(구매|결제|영수증|차량\s*등록)[^0-9/]{0,8}?(\d+)\s*(시간|분)/);
+  return m ? [`${{ 구매: '구매 시', 결제: '결제 시', 영수증: '영수증 제시' }[m[1]] ?? '차량 등록'} → ${m[2]}${m[3]}`] : [];
+};
+
+/** The one store to look at first, and in words how it was chosen. Only the fee worked out from the note, the kind and the distance decide. */
+export const bestOf = (hits, hours) => {
+  const known = hits.filter(({ r }) => feeFor(r, hours) != null);
+  if (!known.length) return { ...hits[0], why: '가장 가까운 곳', rule: `고른 기준: 안내문만으로 ${hours}시간 주차비를 계산할 수 있는 곳이 없어, 가장 가까운 곳입니다.` };
+  const key = ({ r, d }) => [feeFor(r, hours), r.parkingType === 'FREE' ? 0 : 1, d];
+  const top = known.reduce((a, b) => { const x = key(a), y = key(b); return (y[0] - x[0] || y[1] - x[1] || y[2] - x[2]) < 0 ? b : a; });
+  const f = feeFor(top.r, hours), left = hits.length - known.length;
+  return {
+    ...top,
+    why: f ? `${hours}시간 예상 주차비가 가장 적은 곳` : top.r.parkingType === 'FREE' ? '가장 가까운 무료 주차' : `조건을 채우면 ${hours}시간 0원인 가장 가까운 곳`,
+    rule: `고른 기준: ${hours}시간 예상 주차비가 가장 적은 곳, 같으면 조건부가 아닌 무료, 그다음 가까운 곳.${left ? ` 주차비를 계산하지 못한 ${left}곳은 빼고 골랐습니다.` : ''}`,
+  };
+};
+
 const HELP = ['이렇게 물어보세요: 동네·역·매장 이름과 함께 무료인지, 몇 시간 머무는지.', '주차 말고 다른 것(메뉴, 영업시간, 실시간 빈자리)은 자료에 없어 답하지 못합니다.'];
 export const EXAMPLES = ['판교역 근처에 주차되는 스타벅스 있어?', '강남역 2시간 무료 주차 되는 곳', '성수동에서 3시간 있으면 주차비 얼마야?', '가로수길점 주차 돼?'];
 
 /**
  * One turn. `prev` is the `state` of the reply before (follow-ups build on it); `point` = { lat, lng, label } answers around a position.
- * Reply: { kind, lines, cards: [{ r, d, plain }], hours, at, radius, none, picks, all (every matching store id, in order), state }.
+ * Reply: { kind, lines, cards: [{ r, d, plain }], best, hours, at, radius, none, picks, all (every matching store id, in order), state }.
  */
 export const ask = (stores, text, prev = {}, point = null) => {
   const q = read(stores, text), reply = (kind, lines, extra = {}) => ({ kind, lines, cards: [], none: [], picks: [], all: [], state: prev, ...extra });
@@ -232,6 +255,7 @@ export const ask = (stores, text, prev = {}, point = null) => {
     ...notes,
   ];
   return reply('list', lines, {
+    ...(q.more ? {} : { best: bestOf(hits, hours) }),
     cards: page.map(({ r, d }) => ({ r, d, plain: sentence(r) })), hours, at, radius: s.radius, state, all: hits.map(({ r }) => r.id), none: found.none.map(({ r }) => r.name),
     picks: [...(hits.length > state.shown ? ['더 보여줘'] : []), ...(s.type === 'any' && !q.more ? ['그중에 무료만'] : []), ...(!s.stay && !q.more ? ['3시간 있을 건데'] : [])],
   });

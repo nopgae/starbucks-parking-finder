@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ask } from './chat.js';
+import { ask, terms } from './chat.js';
 
 const here = import.meta.dirname, file = join(mkdtempSync(join(tmpdir(), 'stores-')), 'stores.json');
 execFileSync('python3', [join(here, 'build.py'), file]);
@@ -132,4 +132,18 @@ test('questions written after the rules were finished', () => {
   const { lists, wrong } = run(HELD);
   assert.deepEqual(wrong, []);
   sameAsFind(lists);
+});
+
+test('the card shows the steps of a note and the reply names one store with the reason', () => {
+  assert.deepEqual(terms('4.주차조건-조건부 무료(영수증 1만원이상 1시간, 2만원이상 2시간, 5만원이상 3시간 무료)'), ['1만원 이상 → 1시간', '2만원 이상 → 2시간', '5만원 이상 → 3시간']);
+  assert.deepEqual(terms('4.주차조건-구매시 1시간 무료 파트너등록(이후 10분에 700원)'), ['구매 시 → 1시간']);
+  assert.deepEqual(terms('4.주차조건: 유료주차 (최초 30분 : 3,000원 / 추가 10분당 : 1,000원)'), []); // a price list is not a condition
+  const reply = ask(stores, '판교역 근처 주차'), { best } = reply, fee = (r) => r.fees[reply.hours - 1];
+  assert.equal(best.why, '가장 가까운 무료 주차');
+  assert.deepEqual([best.r.parkingType, fee(best.r)], ['FREE', 0]);
+  const byId = Object.fromEntries(stores.map((r) => [r.id, r]));
+  // nothing in the answer is cheaper, and no other free store with a 0 won fee is nearer: the reason given is true of the whole list
+  assert.ok(reply.all.every((id) => fee(byId[id]) === null || fee(byId[id]) >= 0));
+  assert.equal(reply.all.find((id) => byId[id].parkingType === 'FREE' && fee(byId[id]) === 0), best.r.id);
+  assert.equal(ask(stores, '더 보여줘', reply.state).best, undefined);
 });
