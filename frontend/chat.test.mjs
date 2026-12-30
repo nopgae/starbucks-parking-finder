@@ -1,0 +1,108 @@
+// The chat's rules on Korean questions: what each question is read as, and that the stores it lists are the ones find.py lists.
+//   node --test frontend/
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { ask } from './chat.js';
+
+const here = import.meta.dirname, file = join(mkdtempSync(join(tmpdir(), 'stores-')), 'stores.json');
+execFileSync('python3', [join(here, 'build.py'), file]);
+const { stores } = JSON.parse(readFileSync(file, 'utf8'));
+const nameOf = Object.fromEntries(stores.map((r) => [r.id, r.name]));
+
+// Each array is one conversation; [question, what the reply must be]. kind is the reply's, the rest is its state.
+// Written while building the rules.
+const BUILT = [
+  [['내가 판교역쪽으로 가는데 그 근처에 주차가 되는 스타벅스가 있어?', { kind: 'list', near: '판교역', type: 'any' }],
+    ['그중에 무료만', { kind: 'list', near: '판교역', type: 'free' }],
+    ['2시간 있을 건데', { kind: 'list', near: '판교역', type: 'free', stay: 2 }],
+    ['더 보여줘', { kind: 'list', near: '판교역', shown: 10 }]],
+  [['강남역 2시간 무료 주차 되는 곳', { kind: 'list', near: '강남역', type: 'free', min: 2 }],
+    ['유료도 상관없어', { kind: 'list', near: '강남역', type: 'any', min: undefined }]],
+  [['가로수길점 주차 돼?', { kind: 'store', first: '가로수길', firstType: 'UNAVAILABLE' }],
+    ['이 근처 주차되는 다른 곳', { kind: 'list', type: 'any' }]],
+  [['성수동에서 3시간 있으면 주차비 얼마야?', { kind: 'list', near: '성수동', stay: 3 }],
+    ['그럼 공덕역은?', { kind: 'list', near: '공덕역', stay: 3 }]],
+  [['중구 스타벅스 주차', { kind: 'which' }], ['서울 중구', { kind: 'list', near: '서울 중구' }]],
+  [['오늘 날씨 어때', { kind: 'help' }]],
+  [['무료만', { kind: 'need-place' }]],
+  [['제주도 주차되는 스타벅스', { kind: 'which' }]],
+  [['평양역 근처 스타벅스', { kind: 'unknown-place' }]],
+  [['없는점 주차 돼?', { kind: 'no-store' }]],
+  [['공덕쪽 스타벅스 주차되는 곳 좀 알려줘', { kind: 'list', near: '공덕', type: 'any' }]],
+  [['부산 해운대구에 조건 없이 무료인 곳', { kind: 'list', near: '부산 해운대구', type: 'free-only' }]],
+  [['홍대입구역 근처 유료 주차장 있는 스타벅스', { kind: 'list', near: '홍대입구역', type: 'paid' }]],
+  [['서울 강남구 조건부 무료인 매장', { kind: 'list', near: '서울 강남구', type: 'validation' }]],
+  [['여의도에서 1시간 반 주차할 건데 싼 곳', { kind: 'list', near: '여의도', stay: 1.5, cheap: true }]],
+  [['수원시 스타벅스 주차 5km 안', { kind: 'list', near: '수원시', radius: 5 }], ['더 넓혀줘', { kind: 'list', near: '수원시', radius: 10 }]],
+  [['강남세곡DT점 주차 되나요', { kind: 'store', first: '강남세곡DT' }]],
+  [['스타벅스 마포이마트점 근처', { kind: 'list', near: '마포이마트점' }]],
+  [['분당구 30분 무료', { kind: 'list', near: '분당구', type: 'free', min: 0.5 }]],
+  [['내 주변 주차되는 스타벅스', { kind: 'here' }]],
+];
+
+const run = (talks) => {
+  const lists = [], wrong = [];
+  for (const talk of talks) {
+    let prev = {};
+    for (const [text, want] of talk) {
+      const reply = ask(stores, text, prev), s = reply.state, { kind, first, firstType, ...state } = want;
+      const got = { kind: reply.kind, ...Object.fromEntries(Object.keys(state).map((k) => [k, s[k]])), ...(first ? { first: reply.cards[0]?.r.name } : {}), ...(firstType ? { firstType: reply.cards[0]?.r.parkingType } : {}) };
+      try { assert.deepEqual(got, want); } catch { wrong.push({ text, want, got }); }
+      if (reply.kind === 'list' && s.near) lists.push({ text, near: s.near, type: s.type, min: s.min ?? null, radius: s.radius, stay: s.cheap ? Math.min(6, Math.ceil(s.stay ?? 2)) : null, names: reply.all.map((id) => nameOf[id]) });
+      prev = s;
+    }
+  }
+  return { lists, wrong };
+};
+
+// find.search() itself, asked what the chat understood; 조건부·유료 are find.py's "any" narrowed to that kind
+const PY = `
+import json, re, sys
+sys.path.insert(0, sys.argv[1])
+from find import load, search
+kind = {r["name"]: r["parkingType"] for r in load()}
+out = []
+for c in json.load(sys.stdin):
+    only = {"validation": "VALIDATION", "paid": "PAID"}.get(c["type"])
+    text, _ = search(near=c["near"], parking_type="any" if only else c["type"], min_hours=c["min"], radius_km=c["radius"], limit=5000, stay_hours=c["stay"])
+    names = re.findall(r"^\\d+\\. 스타벅스 (.+)점 \\([\\d.]+km\\) — ", text, re.M)
+    out.append([n for n in names if not only or kind[n] == only])
+print(json.dumps(out))`;
+const sameAsFind = (lists) => {
+  const want = JSON.parse(execFileSync('python3', ['-c', PY, join(here, '../skills/starbucks-parking/scripts')], { input: JSON.stringify(lists), encoding: 'utf8' }));
+  lists.forEach((c, i) => assert.deepEqual(c.names, want[i], c.text));
+};
+
+test('questions written while building the rules', () => {
+  const { lists, wrong } = run(BUILT);
+  assert.deepEqual(wrong, []);
+  assert.ok(lists.length >= 15, `${lists.length} lists`);
+  sameAsFind(lists);
+});
+
+// Written after the rules above were finished, expectations first, then run once. First run: see docs/EVAL.md.
+const HELD = [
+  [['잠실역 근처에 차 댈 수 있는 스타벅스 어디야', { kind: 'list', near: '잠실역', type: 'any' }]],
+  [['일산 쪽으로 가려는데 주차 무료인 스벅 추천해줘', { kind: 'list', near: '일산', type: 'free' }]],
+  [['합정역에서 가까운 스타벅스 중에 세 시간 무료 되는 데 있나요?', { kind: 'list', near: '합정역', type: 'free', min: 3 }]],
+  [['대전 둔산동 스타벅스 주차 가능한가요', { kind: 'list', near: '대전 둔산동' }]],
+  [['광화문에서 4시간 정도 머물 건데 주차비 제일 싼 곳', { kind: 'list', near: '광화문', stay: 4, cheap: true }]],
+  [['판교알파돔타워점 주차 가능해?', { kind: 'store', first: '판교알파돔타워' }]],
+  [['코엑스 근처', { kind: 'list', near: '코엑스' }]],
+  [['해운대에 유료 말고 무료만 보여줘', { kind: 'list', near: '해운대', type: 'free' }]],
+  [['송도 스타벅스 주차 되는 곳 3km 이내로', { kind: 'list', near: '송도', radius: 3 }]],
+  [['주차비 안 내고 오래 있을 수 있는 광교 매장', { kind: 'list', near: '광교', type: 'free' }]],
+  [['신촌 스타벅스 주차', { kind: 'list', near: '신촌' }], ['조건 없는 곳만', { kind: 'list', near: '신촌', type: 'free-only' }], ['한 시간만 있을 거야', { kind: 'list', near: '신촌', type: 'free-only', stay: 1 }]],
+  [['아메리카노 얼마야?', { kind: 'help' }]],
+  [['건대입구역 말고 성수역 근처로 알려줘', { kind: 'list', near: '성수역' }]],
+];
+
+test('questions written after the rules were finished', () => {
+  const { lists, wrong } = run(HELD);
+  assert.deepEqual(wrong, []);
+  sameAsFind(lists);
+});

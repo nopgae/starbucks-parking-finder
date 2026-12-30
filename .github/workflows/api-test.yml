@@ -59,8 +59,8 @@ jobs:
       - name: Skill search answer check
         run: python3 -m unittest discover -s ../eval
 
-      # the web page's search against find.py
-      - run: node --test ../frontend/search.test.mjs
+      # the web page's search and its chat against find.py
+      - run: node --test ../frontend/search.test.mjs ../frontend/chat.test.mjs
 
       # Same check through the MCP tool, then a real client over stdio
       - uses: astral-sh/setup-uv@v6

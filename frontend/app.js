@@ -1,13 +1,14 @@
+import { ask, EXAMPLES } from './chat.js';
 import { around, center, feeFor, locate, placeText } from './search.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; }; // text only: notes never become HTML
 const link = (text, href) => { const a = el('a', '', text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; };
-const KIND = { FREE: '무료', VALIDATION: '조건부 무료', PAID: '유료', UNKNOWN: '요금 안내 없음' };
+const KIND = { FREE: '무료', VALIDATION: '조건부 무료', PAID: '유료', UNKNOWN: '요금 안내 없음', UNAVAILABLE: '주차 안 됨' };
 const USUAL = { hours: '2', type: 'any', radius: '2', sort: 'near' };
 const opt = $('form').elements; // opt.hours.value etc., radio group and selects alike
 let stores = [], at = null; // at: { lat, lng, label, text } = what is being looked around; text only for a typed place
-let pins = {}, chosen = '';
+let pins = {}, rows = {}, chosen = ''; // the pin and the card of each store on screen
 
 const map = window.L?.map('map', { zoomControl: false }).setView([37.55, 126.99], 12); // the list works without the map
 if (map) {
@@ -15,7 +16,7 @@ if (map) {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   map.on('zoomend', () => declutter());
-  map.on('dragend', () => { $('again').hidden = !stores.length; });
+  map.on('dragend', () => { $('again').hidden = !stores.length || document.body.classList.contains('chat'); });
 } else $('map').append('지도를 불러오지 못했습니다. 목록은 그대로 쓸 수 있습니다.');
 const layer = map && L.layerGroup().addTo(map);
 
@@ -49,19 +50,20 @@ const declutter = () => {
 const pick = (id, from) => {
   chosen = id;
   document.querySelectorAll('.on').forEach((e) => e.classList.remove('on'));
-  $('s' + id)?.classList.add('on');
+  rows[id]?.classList.add('on');
   Object.entries(pins).forEach(([k, p]) => { if (k === id) p.getElement().classList.add('on'); });
-  if (from === 'map') $('s' + id)?.scrollIntoView({ block: 'start' });
+  if (from === 'map') rows[id]?.scrollIntoView({ block: 'start' });
   else if (pins[id]) map.panTo(pins[id].getLatLng());
   if (map) declutter();
 };
 
-const card = ({ r, d }, hours) => {
-  const f = feeFor(r, hours), [fee, before] = feeWords(r, f), name = el('button', '', r.name); name.type = 'button';
+const card = ({ r, d, plain }, hours) => { // d: null for a store asked by name; plain: the chat's one-sentence answer
+  const off = r.parkingType === 'UNAVAILABLE', f = feeFor(r, hours), [fee, before] = off ? ['', ''] : feeWords(r, f), name = el('button', '', r.name); name.type = 'button';
   const all = lines(r.note), key = all.filter((t) => KEY.test(t)), note = (ts) => el('p', 'note', ...ts.map((t) => el('span', '', t)));
   const li = el('li', '',
     el('div', 'top', el('h2', '', name), el('span', f === null ? 'fee no' : 'fee', ...(before ? [el('small', '', before)] : []), fee)),
-    el('p', 'meta ' + r.parkingType, el('b', '', KIND[r.parkingType]), [freeText(r.freeMinutes), `${d.toFixed(1)}km`].filter(Boolean).map((t) => ` · ${t}`).join('')),
+    el('p', 'meta ' + r.parkingType, el('b', '', KIND[r.parkingType]), [freeText(r.freeMinutes), d === null ? '' : `${d.toFixed(1)}km`].filter(Boolean).map((t) => ` · ${t}`).join('')),
+    ...(plain ? [el('p', 'plain', plain)] : []),
     note(key.length ? key.map((t) => t.replace(/^\d\s?\.+\s*/, '')) : all),
     el('div', 'go', link('길찾기', `https://map.kakao.com/link/to/${encodeURIComponent(`스타벅스 ${r.name}점`)},${r.lat},${r.lng}`),
       link('네이버 지도', 'https://map.naver.com/p/search/' + encodeURIComponent(`스타벅스 ${r.name}점`))));
@@ -70,14 +72,14 @@ const card = ({ r, d }, hours) => {
     more.onclick = (e) => { e.stopPropagation(); full.hidden = !full.hidden; more.ariaExpanded = String(!full.hidden); };
     li.lastChild.append(more); li.append(full);
   }
-  li.id = 's' + r.id;
+  rows[r.id] = li;
   li.onclick = (e) => { if (!e.target.closest('a, .all')) pick(r.id, 'list'); };
   return li;
 };
 
 const render = (fit) => {
-  layer?.clearLayers(); pins = {}; chosen = ''; $('picks').replaceChildren(); $('list').replaceChildren(); $('none').hidden = $('again').hidden = true;
-  if (!at) return;
+  rows = {}; $('picks').replaceChildren(); $('list').replaceChildren(); $('none').hidden = $('again').hidden = true;
+  if (!at) return draw();
   const hours = +opt.hours.value, radius = +opt.radius.value;
   const { hits, none } = around(stores, { ...at, radius, hours, type: opt.type.value, sort: opt.sort.value });
   const cheap = hits.filter(({ r }) => feeFor(r, hours) !== null).sort((a, b) => feeFor(a.r, hours) - feeFor(b.r, hours) || a.d - b.d)[0];
@@ -94,16 +96,22 @@ const render = (fit) => {
     $('none').firstElementChild.textContent = `주차가 안 된다고 안내한 매장 ${none.length}곳`;
     $('none').lastElementChild.replaceChildren(...none.map(({ r, d }) => el('li', '', `${r.name} (${d.toFixed(1)}km)`)));
   }
-  if (!map) return;
-  L.circle(at, { radius: radius * 1000, color: '#17203a', weight: 1.5, opacity: .45, dashArray: '5 6', fill: false, interactive: false }).addTo(layer);
+  draw(at, radius, hits, hours, fit);
+};
+
+// the map for a result of the search or of the chat; radius 0: one store asked by name
+const draw = (at, radius, hits, hours, fit) => {
+  layer?.clearLayers(); pins = {}; chosen = '';
+  if (!map || !at) return;
+  if (radius) L.circle(at, { radius: radius * 1000, color: '#17203a', weight: 1.5, opacity: .45, dashArray: '5 6', fill: false, interactive: false }).addTo(layer);
   if (at.me) L.marker(at, { icon: L.divIcon({ className: 'me' }), title: '내 위치', keyboard: false }).addTo(layer);
   hits.forEach(({ r }, rank) => {
     const f = feeFor(r, hours), [fee, before] = feeWords(r, f);
-    pins[r.id] = L.marker(r, { icon: L.divIcon({ className: 'pin ' + r.parkingType, html: f === null ? 'P' : won(f), iconSize: null }), title: `${r.name}, ${KIND[r.parkingType]}, ${before}${fee}`, riseOnHover: true })
+    pins[r.id] = L.marker(r, { icon: L.divIcon({ className: 'pin ' + r.parkingType, html: f == null ? 'P' : won(f), iconSize: null }), title: `${r.name}, ${KIND[r.parkingType]}, ${before}${fee}`, riseOnHover: true })
       .on('click', () => pick(r.id, 'map')).addTo(layer);
     pins[r.id].rank = rank;
   });
-  if (fit) map.fitBounds(hits.length ? L.latLngBounds(hits.map(({ r }) => [r.lat, r.lng])).extend(at) : L.latLng(at).toBounds(radius * 2000), { padding: [36, 36], maxZoom: 16, animate: false });
+  if (fit) map.fitBounds(hits.length ? L.latLngBounds(hits.map(({ r }) => [r.lat, r.lng])).extend(at) : L.latLng(at).toBounds((radius || 1) * 2000), { padding: [36, 36], maxZoom: 16, animate: false });
   declutter();
 };
 
@@ -130,6 +138,41 @@ const findAt = (point, fit) => { opt.q.value = ''; at = point; update(fit); };
 $('form').onsubmit = (e) => { e.preventDefault(); if (stores.length) { find(opt.q.value); opt.q.blur(); } };
 $('form').onchange = (e) => { if (at && e.target.name in USUAL) update(e.target.name === 'radius'); };
 $('again').onclick = () => { const { lat, lng } = map.getCenter(); findAt({ lat, lng, label: '지도 가운데' }, false); };
+
+// chat: chat.js works out the reply from the same data; here it only becomes elements (text nodes, so nothing typed or stored runs as HTML)
+let talk = {}, shown = null; // talk: what the last reply was about, for follow-ups; shown: the reply on the map
+const bubble = (cls, ...kids) => { const b = el('div', 'msg ' + cls, ...kids); $('log').append(b); return b; };
+const sayReply = (reply) => {
+  talk = reply.state; rows = {};
+  const b = bubble('bot', ...reply.lines.map((t) => el('p', '', t)));
+  if (reply.cards.length) { const ol = el('ol', 'cards', ...reply.cards.map((c) => card(c, reply.hours))); b.append(ol); }
+  if (reply.none.length) b.append(el('details', '', el('summary', '', `주차가 안 된다고 안내한 매장 ${reply.none.length}곳`), el('p', '', reply.none.join(', '))));
+  if (reply.picks.length) { const p = el('div', 'picks', ...reply.picks.map((t) => { const x = el('button', '', t); x.type = 'button'; x.onclick = () => send(t); return x; })); b.append(p); }
+  if (reply.cards.length) b.append(el('p', 'src', `자료 기준일 ${$('collected').textContent} · 실제와 다를 수 있으니 가기 전에 매장에 확인하세요.`));
+  if (reply.cards.length || reply.at) { shown = { reply, rows }; draw(reply.at ?? reply.cards[0].r, reply.radius ?? 0, reply.cards, reply.hours, true); }
+};
+const send = (text) => {
+  if (!stores.length || !text.trim()) return;
+  const mine = bubble('ask', el('span', 'sr', '질문: '), text.trim());
+  const reply = ask(stores, text, talk);
+  if (reply.kind === 'here') {
+    navigator.geolocation.getCurrentPosition(
+      ({ coords: { latitude: lat, longitude: lng } }) => sayReply(ask(stores, text, talk, { lat, lng, label: '내 위치', me: true })),
+      () => bubble('bot', el('p', '', '내 위치를 알 수 없습니다. 브라우저에서 위치 권한을 허용하거나 동네 이름으로 물어보세요.')), { timeout: 10000 });
+  } else sayReply(reply);
+  mine.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+};
+$('askform').onsubmit = (e) => { e.preventDefault(); const t = $('ask').value; $('ask').value = ''; if (matchMedia('(pointer: coarse)').matches) $('ask').blur(); send(t); };
+const mode = (chat) => {
+  document.body.classList.toggle('chat', chat);
+  $('mode-find').ariaPressed = String(!chat); $('mode-chat').ariaPressed = String(chat);
+  map?.invalidateSize();
+  if (!chat) render(false);
+  else { $('again').hidden = true; rows = shown?.rows ?? {}; if (shown) draw(shown.reply.at ?? shown.reply.cards[0].r, shown.reply.radius ?? 0, shown.reply.cards, shown.reply.hours, true); else draw(); $('ask').focus({ preventScroll: true }); }
+};
+$('mode-find').onclick = () => mode(false);
+$('mode-chat').onclick = () => mode(true);
+
 $('here').onclick = () => {
   if (!stores.length) return;
   say('내 위치를 확인하는 중');
@@ -150,6 +193,8 @@ try {
     $('names').replaceChildren(...(q ? names.filter((n) => n.includes(q)).sort((a, b) => a.indexOf(q) - b.indexOf(q) || a.length - b.length).slice(0, 8) : []).map((n) => { const o = el('option'); o.value = n; return o; }));
   };
   for (const k in USUAL) { const had = opt[k].value; if (p.get(k)) { opt[k].value = p.get(k); if (!opt[k].value) opt[k].value = had; } } // an unknown value in the address: keep the usual one
+  const hi = bubble('bot', el('p', '', '어디에 주차할지 말로 물어보세요.'), el('p', '', '동네·역·매장 이름, 무료인지, 몇 시간 머무는지 알아듣습니다.'));
+  hi.append(el('div', 'picks', ...EXAMPLES.map((t) => { const x = el('button', '', t); x.type = 'button'; x.onclick = () => send(t); return x; })));
   if (p.get('q')) find(p.get('q'));
   else { say('어디에 주차할까요?', '머무는 시간만큼의 예상 주차비를 비교해 드립니다.'); choices(['강남역', '성수동', '판교', '홍대입구역', '부산 해운대구'], find); }
 } catch {

@@ -25,8 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test frontend/search.test.mjs
-      - run: python3 frontend/build.py && rm frontend/build.py frontend/search.test.mjs
+      - run: node --test frontend/search.test.mjs frontend/chat.test.mjs
+      - run: python3 frontend/build.py && rm frontend/build.py frontend/search.test.mjs frontend/chat.test.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: frontend

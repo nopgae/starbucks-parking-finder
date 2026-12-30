@@ -47,7 +47,7 @@ claude mcp add starbucks-parking -- uv run /절대경로/starbucks-parking-finde
 uv run --with "mcp>=2" python mcp/smoke_test.py   # 실제 MCP 클라이언트로 서버를 띄워 도구 호출을 확인
 ```
 
-**4. 웹에서 보기.** AI 없이도 쓸 수 있는 화면입니다(`frontend/`). 동네나 역 이름을 넣으면 주차 되는 매장과 머무는 시간만큼의 예상 주차비를 지도와 목록으로 보여 줍니다. 서버 없이 브라우저 안에서 검색합니다.
+**4. 웹에서 보기.** AI 없이도 쓸 수 있는 화면입니다(`frontend/`). 동네나 역 이름을 넣으면 주차 되는 매장과 머무는 시간만큼의 예상 주차비를 지도와 목록으로 보여 줍니다. 서버 없이 브라우저 안에서 검색합니다. '말로 물어보기'를 누르면 `판교역 근처에 주차되는 스타벅스 있어?`처럼 물을 수 있고, `그중에 무료만`, `3시간 있을 건데`, `더 보여줘`로 이어 갈 수 있습니다. AI가 아니라 정해진 규칙(`frontend/chat.js`)이 질문에서 장소·조건·시간을 읽고 같은 검색을 돌립니다.
 
 ```bash
 python3 frontend/build.py                       # stores.csv → frontend/stores.json (시간별 주차비 포함)
@@ -78,7 +78,7 @@ api/scripts/export-data.ts
 3. **Natural-language query parser** (`api/src/utils/queryParser.ts`): pulls location, minimum hours (`두시간`, `2시간`), parking type and drive-thru from a Korean query; location is geocoded with the Naver Local Search API.
 4. **REST API** (Fastify + Prisma + PostgreSQL). Archived: no longer deployed or maintained since the project moved to AI answers; the parser in `api/` is still what generates the data.
 5. **AI-readable data + skill**: `api/scripts/export-data.ts` writes `data/index.md`, one Markdown file per 시/구 under `data/regions/` (parking note, free time, Naver Map link per store) and `skills/starbucks-parking/stores.csv` for the Claude Code / Codex skill.
-6. **Web page** (`frontend/`): plain HTML/JS, no server and no API key. `build.py` writes the store data with the fee for 1 to 6 hours; `search.js` is a port of `find.py`, and a test asks both the same 75 questions and compares the stores and their order.
+6. **Web page** (`frontend/`): plain HTML/JS, no server and no API key. `build.py` writes the store data with the fee for 1 to 6 hours; `search.js` is a port of `find.py`, and a test asks both the same 75 questions and compares the stores and their order. `chat.js` reads a Korean question with fixed rules (place, free / conditional / paid, minimum free time, length of stay, one store by name, follow-ups) and answers from the same search; no AI API.
 7. **Tests + CI**: 24 unit tests for the two parsers (`node --test`), a TypeScript build, a check that the exported data matches the current parser, a skill search smoke test, an answer check of the search against a separate re-implementation (`eval/`), and a real MCP client calling the server, run by GitHub Actions.
 
 ## Numbers
@@ -91,6 +91,7 @@ api/scripts/export-data.ts
 | Unit tests (two parsers) | 24 | `cd api && npm test` |
 | Search answer check (find.py and MCP `find_parking`) | 11 queries, full ordered store list equals answers recomputed from `stores.csv` by a separate implementation; found and fixed 1 mismatch (`min_hours 0`) | `python3 -m unittest discover -s eval`, [docs/EVAL.md](docs/EVAL.md) |
 | Parking fee for a 3-hour stay, against 40 notes the rules had not seen (labels by Claude, before running) | answered 31, right 28; before this the search gave no fee. Now 802 of the 1,569 stores that are not "no parking" get an answer for 3 hours | [docs/EVAL.md](docs/EVAL.md), `eval/fee_labels.tsv`, `eval/test_fee.py` |
+| Chat rules on Korean questions (`frontend/chat.js`) | 43 questions: 28 written while building, 15 written after the rules were finished. First run of the 15: 12 right, 3 wrong, then fixed, so 43/43 now is not a score on unseen questions. Every store list equals `find.py`'s | `node --test frontend/`, [docs/EVAL.md](docs/EVAL.md) |
 | Agent eval (`claude -p` with only the MCP server, 2026-12-21, claude-fable-5-2) | 8/8 passed, 18/18 expected stores named, 9 tool calls; questions written by Claude Code, one run each | `python3 eval/run_agent.py`, then `python3 eval/grade.py` |
 
 ## Limitations
@@ -99,6 +100,7 @@ api/scripts/export-data.ts
 - Data is a snapshot (collection date in `scraper/data/normalized/collected-at.txt`) and is not refreshed automatically. Refresh: `cd scraper && npm run scrape && npm run enrich` (move `data/raw/stores-enriched.json` away first, `enrich` resumes from it), then `cd ../api && npx ts-node scripts/export-data.ts`. The skill bundles the snapshot, so re-run `skills/install.sh` after pulling new data.
 - Free time (`freeMinutes`) takes the longest duration in the note that is not a rate, price or overage ("10분당", "1시간 5천원", "30분 초과"), so tiers report their top tier (e.g. "5만원 이상 5시간" → 5h). It also takes free time that belongs to a nearby lot, not the store's: 분당율동공원 reads 3h from the neighbouring park lot ("율동공원주차장A- 3시간 무료") while its own lot is paid. The FREE / VALIDATION line is fuzzy for notes like "2시간 무료, 파트너에게 요청"; the skill and region files therefore tell the AI to answer from the original note.
 - The fee is the best case: it assumes every free-parking condition is met (some need a 40,000 won purchase), and it is worked out from the note, not from the car park. Notes that depend on the day or hour, valet parking and mixed prices get no answer. It inherits `freeMinutes` mistakes.
+- The chat is rules, not a language model: it knows the place words in the data and a fixed list of filler words. One place per question, whole hours up to 6 for the fee, no typo correction, and a landmark that is in no store name or address ("롯데타워") is not found; it then says so and asks for a dong or station.
 - The query parser uses suffix rules (`역`, `동`, `구`, ...), so unusual place names may not be recognized; without Naver API keys it falls back to a small built-in table of station coordinates.
 - The store data comes from a public but undocumented endpoint, which can change without notice. This is a personal, non-commercial project.
 

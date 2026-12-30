@@ -46,11 +46,11 @@ select { width: 100%; min-width: 0; height: 40px; padding: 0 6px; border: 1px so
 .picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 20px; }
 .picks button { min-height: 40px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 20px; background: #fff; }
 .picks button:hover { border-color: var(--sign); color: var(--sign); }
-#list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-#list:empty { border: 0; }
-#list li { position: relative; padding: 14px 20px 8px; border-bottom: 1px solid var(--line); cursor: pointer; scroll-margin-top: 236px; }
-#list li:hover { background: var(--tint); }
-#list li.on { background: var(--pick); box-shadow: inset 4px 0 var(--sign); }
+.cards { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.cards:empty { border: 0; }
+.cards li { position: relative; padding: 14px 20px 8px; border-bottom: 1px solid var(--line); cursor: pointer; scroll-margin-top: 236px; }
+.cards li:hover { background: var(--tint); }
+.cards li.on { background: var(--pick); box-shadow: inset 4px 0 var(--sign); }
 .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 h2 { margin: 0; font-size: 17px; line-height: 1.35; }
 h2 button { padding: 0; border: 0; background: none; font-weight: 700; text-align: left; }
@@ -69,6 +69,31 @@ h2 button { padding: 0; border: 0; background: none; font-weight: 700; text-alig
 #none { margin: 14px 20px; font-size: 14px; color: var(--soft); }
 #none summary { min-height: 40px; cursor: pointer; font-weight: 600; }
 #none ul { margin: 0; padding-left: 18px; }
+
+/* chat: the same cards, inside a conversation */
+.mode { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 10px; padding: 3px; border-radius: 11px; background: var(--tint); }
+.mode button { min-height: 38px; border: 0; border-radius: 8px; background: none; font-size: 15px; color: var(--soft); }
+.mode [aria-pressed=true] { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px #17203a2e; }
+body.chat .mode { margin-bottom: 0; }
+body:not(.chat) #chat, body.chat :is(#form, #status, #status + .picks, #list, #none) { display: none; }
+#chat { display: flex; flex-direction: column; min-height: calc(100dvh - 190px); }
+#log { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 18px 0 20px; }
+.msg { scroll-margin-top: 132px; }
+.msg.ask { align-self: flex-end; max-width: 82%; margin: 0 20px; padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: var(--ink); color: #fff; }
+.msg.bot > p { margin: 0 20px; font-size: 15px; color: var(--soft); }
+.msg.bot > p:first-child { font-size: 16px; font-weight: 700; color: var(--ink); }
+.msg.bot .cards { margin-top: 12px; }
+.msg.bot .picks { margin-top: 12px; }
+.msg.bot details { margin: 4px 20px 0; font-size: 14px; color: var(--soft); }
+.msg.bot summary { display: flex; align-items: center; min-height: 40px; cursor: pointer; font-weight: 600; }
+.msg.bot summary::before { content: "+"; width: 16px; }
+.msg.bot [open] summary::before { content: "−"; }
+.msg.bot details p { margin: 0 0 6px; }
+.msg.bot > .src { margin-top: 10px; font-size: 13px; }
+.plain { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
+#askform { position: sticky; bottom: 0; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+#askform p { margin: 8px 0 0; font-size: 13px; color: var(--soft); }
+body.chat footer { padding-top: 14px; }
 footer { padding: 8px 20px 28px; font-size: 13px; color: var(--soft); }
 footer a { color: var(--sign); }
 
@@ -95,7 +120,10 @@ footer a { color: var(--sign); }
   header { order: 1; position: static; padding: 12px 16px; }
   #stage { order: 2; position: sticky; top: 0; z-index: 1; height: 38svh; flex: none; border-bottom: 1px solid var(--line); }
   #status { order: 3; margin: 14px 16px 10px; } .picks { order: 4; margin: 0 16px 10px; } #list { order: 5; } #none { order: 6; margin: 14px 16px; } footer { order: 7; padding: 8px 16px 28px; }
-  #list li { padding: 14px 16px 6px; scroll-margin-top: 38svh; }
+  .cards li { padding: 14px 16px 6px; scroll-margin-top: 38svh; }
+  body.chat #stage { display: none; } /* the conversation needs the room; each card links to the map apps */
+  #chat { order: 3; min-height: calc(100svh - 130px); } .msg { scroll-margin-top: 10px; } .msg.ask { margin: 0 16px; } .msg.bot > p, .msg.bot details { margin-left: 16px; margin-right: 16px; } .msg.bot .picks { margin: 12px 16px 0; }
+  #askform { padding-left: 16px; padding-right: 16px; } #ask { font-size: 16px; }
   .search input, select { font-size: 16px; }
   .key { font-size: 12px; gap: 9px; padding: 4px 9px; }
   .leaflet-control-zoom { display: none; } /* pinch */
