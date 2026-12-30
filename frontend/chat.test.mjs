@@ -49,10 +49,12 @@ const run = (talks) => {
   for (const talk of talks) {
     let prev = {};
     for (const [text, want] of talk) {
-      const reply = ask(stores, text, prev), s = reply.state, { kind, first, firstType, ...state } = want;
+      const reply = ask(stores, text, prev), s = reply.state;
+      if (want.says) { assert.match(reply.lines.join('\n'), want.says, text); delete want.says; }
+      const { kind, first, firstType, ...state } = want;
       const got = { kind: reply.kind, ...Object.fromEntries(Object.keys(state).map((k) => [k, s[k]])), ...(first ? { first: reply.cards[0]?.r.name } : {}), ...(firstType ? { firstType: reply.cards[0]?.r.parkingType } : {}) };
       try { assert.deepEqual(got, want); } catch { wrong.push({ text, want, got }); }
-      if (reply.kind === 'list' && s.near) lists.push({ text, near: s.near, type: s.type, min: s.min ?? null, radius: s.radius, stay: s.cheap ? Math.min(6, Math.ceil(s.stay ?? 2)) : null, names: reply.all.map((id) => nameOf[id]) });
+      if (reply.kind === 'list' && s.near) lists.push({ text, near: s.near, type: s.type, min: s.min ?? null, radius: s.radius, stay: s.cheap ? Math.min(6, Math.ceil(s.stay ?? 2)) : null, dt: !!s.dt, names: reply.all.map((id) => nameOf[id]) });
       prev = s;
     }
   }
@@ -67,10 +69,10 @@ from find import load, search
 kind = {r["name"]: r["parkingType"] for r in load()}
 out = []
 for c in json.load(sys.stdin):
-    only = {"validation": "VALIDATION", "paid": "PAID"}.get(c["type"])
+    only = {"validation": {"VALIDATION"}, "paid": {"PAID"}, "no-validation": {"FREE", "PAID", "UNKNOWN"}}.get(c["type"])
     text, _ = search(near=c["near"], parking_type="any" if only else c["type"], min_hours=c["min"], radius_km=c["radius"], limit=5000, stay_hours=c["stay"])
     names = re.findall(r"^\\d+\\. 스타벅스 (.+)점 \\([\\d.]+km\\) — ", text, re.M)
-    out.append([n for n in names if not only or kind[n] == only])
+    out.append([n for n in names if (not only or kind[n] in only) and (not c["dt"] or "DT" in n)])
 print(json.dumps(out))`;
 const sameAsFind = (lists) => {
   const want = JSON.parse(execFileSync('python3', ['-c', PY, join(here, '../skills/starbucks-parking/scripts')], { input: JSON.stringify(lists), encoding: 'utf8' }));
@@ -100,6 +102,31 @@ const HELD = [
   [['아메리카노 얼마야?', { kind: 'help' }]],
   [['건대입구역 말고 성수역 근처로 알려줘', { kind: 'list', near: '성수역' }]],
 ];
+
+// The leader's review of cd3942b (2026-12-30): 4 of their 22 unseen questions were wrong or passed over a condition in silence.
+// The first four conversations start with those; the rest are the negatives asked for with the fix. `says` must be in the reply text.
+const REVIEW = [
+  [['분당 서현역 스타벅스 주차', { kind: 'list', near: '분당 서현역', type: 'any', says: /거리는 '분당 서현역'에 맞는 매장 한 곳/ }],
+    ['유료는 빼줘', { kind: 'list', type: 'free' }], ['조건부는 빼줘', { kind: 'list', type: 'free-only' }],
+    ['유료도 상관없어', { kind: 'list', type: 'any' }], ['조건부는 빼줘', { kind: 'list', type: 'no-validation' }],
+    ['무료는 빼줘', { kind: 'unsure', type: 'no-validation' }], ['유료로 되는 곳 말고', { kind: 'unsure' }],
+    ['유료 주차장은 제외해줘', { kind: 'list', type: 'free' }], ['무료 아니어도 돼', { kind: 'list', type: 'any' }],
+    ['유료만 아니면 돼', { kind: 'list', type: 'free' }], ['유료 싫어', { kind: 'list', type: 'free' }],
+    ['조건부 없이 유료만', { kind: 'list', type: 'paid' }], ['유료 빼면 몇 곳이야', { kind: 'list', type: 'free' }], ['조건부 말고 그냥 무료', { kind: 'list', type: 'free-only' }]],
+  [['판교역 주차비 안 드는 스타벅스', { kind: 'list', near: '판교역', type: 'free', says: /'판교역'에 맞는 매장 2곳의 가운데에서 잰 어림값/ }],
+    ['돈 안 들고 주차되는 곳', { kind: 'list', type: 'free' }], ['주차비 안 나오는 데', { kind: 'list', type: 'free' }]],
+  [['강남역 토요일에 무료주차', { kind: 'list', near: '강남역', type: 'free', says: /토요일 조건은 거르지 못했습니다/ }],
+    ['발렛 되는 곳', { kind: 'list', says: /발렛 조건은 거르지 못했습니다/ }], ['전기차 충전 되는 데는?', { kind: 'list', says: /전기차 충전 조건은 거르지 못했습니다/ }]],
+  [['수원시 드라이브스루 주차', { kind: 'list', near: '수원시', dt: true, says: /이름에 DT가 들어간 곳만/ }]],
+  [['인천공항 스타벅스 주차', { kind: 'none', near: '인천공항', says: /6곳은 주차가 안 된다고 안내합니다: 인천공항T1/ }]],
+  [['유료 말고', { kind: 'need-place' }]],
+];
+
+test('questions from the review of the first version', () => {
+  const { lists, wrong } = run(REVIEW);
+  assert.deepEqual(wrong, []);
+  sameAsFind(lists);
+});
 
 test('questions written after the rules were finished', () => {
   const { lists, wrong } = run(HELD);
